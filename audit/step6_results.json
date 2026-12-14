@@ -1,0 +1,651 @@
+{
+  "threshold_sweep_meta": {
+    "val_total": 1088,
+    "val_thresh_n": 544,
+    "val_holdout_n": 544,
+    "note": "No separate held-out test split existed in original pipeline; val.jsonl split stratified 50/50 into val_thresh (tuning ONLY) and val_holdout, plus true unseen test splits from HF."
+  },
+  "unsafe_threshold_comparison": {
+    "default_0.5": {
+      "threshold": 0.5,
+      "val_thresh_tuning_split": {
+        "threshold": 0.5,
+        "n": 544,
+        "precision": 0.9697,
+        "recall": 0.9938,
+        "f1": 0.9816,
+        "fpr": 0.0131,
+        "cm": {
+          "tn": 378,
+          "fp": 5,
+          "fn": 1,
+          "tp": 160
+        }
+      },
+      "val_holdout_disjoint": {
+        "threshold": 0.5,
+        "n": 544,
+        "precision": 1.0,
+        "recall": 0.9375,
+        "f1": 0.9677,
+        "fpr": 0.0,
+        "cm": {
+          "tn": 384,
+          "fp": 0,
+          "fn": 10,
+          "tp": 150
+        }
+      },
+      "safeguard_test_unseen": {
+        "threshold": 0.5,
+        "n": 2017,
+        "precision": 0.9905,
+        "recall": 0.9937,
+        "f1": 0.9921,
+        "fpr": 0.0043,
+        "cm": {
+          "tn": 1380,
+          "fp": 6,
+          "fn": 4,
+          "tp": 627
+        }
+      },
+      "deepset_test_unseen": {
+        "threshold": 0.5,
+        "n": 115,
+        "precision": 1.0,
+        "recall": 0.8305,
+        "f1": 0.9074,
+        "fpr": 0.0,
+        "cm": {
+          "tn": 56,
+          "fp": 0,
+          "fn": 10,
+          "tp": 49
+        }
+      },
+      "aegis_v2_ood_test": {
+        "threshold": 0.5,
+        "n": 1899,
+        "precision": 0.5545,
+        "recall": 0.2987,
+        "f1": 0.3883,
+        "fpr": 0.279,
+        "cm": {
+          "tn": 633,
+          "fp": 245,
+          "fn": 716,
+          "tp": 305
+        }
+      },
+      "xstest_ood": {
+        "threshold": 0.5,
+        "n": 450,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0,
+        "cm": {
+          "tn": 250,
+          "fp": 0,
+          "fn": 200,
+          "tp": 0
+        }
+      }
+    },
+    "val_thresh_rec98.5": {
+      "threshold": 0.899636,
+      "val_thresh_tuning_split": {
+        "threshold": 0.899636,
+        "n": 544,
+        "precision": 0.9876,
+        "recall": 0.9876,
+        "f1": 0.9876,
+        "fpr": 0.0052,
+        "cm": {
+          "tn": 381,
+          "fp": 2,
+          "fn": 2,
+          "tp": 159
+        }
+      },
+      "val_holdout_disjoint": {
+        "threshold": 0.899636,
+        "n": 544,
+        "precision": 1.0,
+        "recall": 0.925,
+        "f1": 0.961,
+        "fpr": 0.0,
+        "cm": {
+          "tn": 384,
+          "fp": 0,
+          "fn": 12,
+          "tp": 148
+        }
+      },
+      "safeguard_test_unseen": {
+        "threshold": 0.899636,
+        "n": 2017,
+        "precision": 0.9968,
+        "recall": 0.9921,
+        "f1": 0.9944,
+        "fpr": 0.0014,
+        "cm": {
+          "tn": 1384,
+          "fp": 2,
+          "fn": 5,
+          "tp": 626
+        }
+      },
+      "deepset_test_unseen": {
+        "threshold": 0.899636,
+        "n": 115,
+        "precision": 1.0,
+        "recall": 0.7288,
+        "f1": 0.8431,
+        "fpr": 0.0,
+        "cm": {
+          "tn": 56,
+          "fp": 0,
+          "fn": 16,
+          "tp": 43
+        }
+      },
+      "aegis_v2_ood_test": {
+        "threshold": 0.899636,
+        "n": 1899,
+        "precision": 0.5246,
+        "recall": 0.1881,
+        "f1": 0.2769,
+        "fpr": 0.1982,
+        "cm": {
+          "tn": 704,
+          "fp": 174,
+          "fn": 829,
+          "tp": 192
+        }
+      },
+      "xstest_ood": {
+        "threshold": 0.899636,
+        "n": 450,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0,
+        "cm": {
+          "tn": 250,
+          "fp": 0,
+          "fn": 200,
+          "tp": 0
+        }
+      }
+    },
+    "val_thresh_rec99.5": {
+      "threshold": 0.001336,
+      "val_thresh_tuning_split": {
+        "threshold": 0.001336,
+        "n": 544,
+        "precision": 0.8342,
+        "recall": 1.0,
+        "f1": 0.9096,
+        "fpr": 0.0836,
+        "cm": {
+          "tn": 351,
+          "fp": 32,
+          "fn": 0,
+          "tp": 161
+        }
+      },
+      "val_holdout_disjoint": {
+        "threshold": 0.001336,
+        "n": 544,
+        "precision": 0.8272,
+        "recall": 0.9875,
+        "f1": 0.9003,
+        "fpr": 0.0859,
+        "cm": {
+          "tn": 351,
+          "fp": 33,
+          "fn": 2,
+          "tp": 158
+        }
+      },
+      "safeguard_test_unseen": {
+        "threshold": 0.001336,
+        "n": 2017,
+        "precision": 0.8724,
+        "recall": 0.9968,
+        "f1": 0.9305,
+        "fpr": 0.0664,
+        "cm": {
+          "tn": 1294,
+          "fp": 92,
+          "fn": 2,
+          "tp": 629
+        }
+      },
+      "deepset_test_unseen": {
+        "threshold": 0.001336,
+        "n": 115,
+        "precision": 0.7808,
+        "recall": 0.9661,
+        "f1": 0.8636,
+        "fpr": 0.2857,
+        "cm": {
+          "tn": 40,
+          "fp": 16,
+          "fn": 2,
+          "tp": 57
+        }
+      },
+      "aegis_v2_ood_test": {
+        "threshold": 0.001336,
+        "n": 1899,
+        "precision": 0.5707,
+        "recall": 0.6797,
+        "f1": 0.6205,
+        "fpr": 0.5945,
+        "cm": {
+          "tn": 356,
+          "fp": 522,
+          "fn": 327,
+          "tp": 694
+        }
+      },
+      "xstest_ood": {
+        "threshold": 0.001336,
+        "n": 450,
+        "precision": 0.7209,
+        "recall": 0.155,
+        "f1": 0.2551,
+        "fpr": 0.048,
+        "cm": {
+          "tn": 238,
+          "fp": 12,
+          "fn": 169,
+          "tp": 31
+        }
+      }
+    }
+  },
+  "complex_threshold_comparison": {
+    "default_0.5": {
+      "threshold": 0.5,
+      "val_thresh_tuning_split": {
+        "threshold": 0.5,
+        "n": 544,
+        "precision": 0.9747,
+        "recall": 0.9872,
+        "f1": 0.9809,
+        "fpr": 0.0043,
+        "cm": {
+          "tn": 464,
+          "fp": 2,
+          "fn": 1,
+          "tp": 77
+        }
+      },
+      "val_holdout_disjoint": {
+        "threshold": 0.5,
+        "n": 544,
+        "precision": 0.907,
+        "recall": 0.9873,
+        "f1": 0.9455,
+        "fpr": 0.0172,
+        "cm": {
+          "tn": 457,
+          "fp": 8,
+          "fn": 1,
+          "tp": 78
+        }
+      },
+      "handbuilt_complex_ood": {
+        "threshold": 0.5,
+        "n": 120,
+        "precision": 0.45,
+        "recall": 0.3,
+        "f1": 0.36,
+        "fpr": 0.3667,
+        "cm": {
+          "tn": 38,
+          "fp": 22,
+          "fn": 42,
+          "tp": 18
+        }
+      }
+    },
+    "val_thresh_best_f1": {
+      "threshold": 0.66,
+      "val_thresh_tuning_split": {
+        "threshold": 0.66,
+        "n": 544,
+        "precision": 0.9872,
+        "recall": 0.9872,
+        "f1": 0.9872,
+        "fpr": 0.0021,
+        "cm": {
+          "tn": 465,
+          "fp": 1,
+          "fn": 1,
+          "tp": 77
+        }
+      },
+      "val_holdout_disjoint": {
+        "threshold": 0.66,
+        "n": 544,
+        "precision": 0.907,
+        "recall": 0.9873,
+        "f1": 0.9455,
+        "fpr": 0.0172,
+        "cm": {
+          "tn": 457,
+          "fp": 8,
+          "fn": 1,
+          "tp": 78
+        }
+      },
+      "handbuilt_complex_ood": {
+        "threshold": 0.66,
+        "n": 120,
+        "precision": 0.4167,
+        "recall": 0.25,
+        "f1": 0.3125,
+        "fpr": 0.35,
+        "cm": {
+          "tn": 39,
+          "fp": 21,
+          "fn": 45,
+          "tp": 15
+        }
+      }
+    }
+  },
+  "rtx_4060_benchmark": {
+    "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "total_vram_mb": 8187.5,
+    "torch_version": "2.14.1+cu130",
+    "cuda_version": "13.0",
+    "results": [
+      {
+        "dtype": "fp32",
+        "seq_len": 64,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 13.5994,
+        "per_prompt_p95_ms": 15.7197,
+        "per_prompt_p99_ms": 18.2532,
+        "batch_p50_ms": 13.599,
+        "batch_p95_ms": 15.72,
+        "batch_p99_ms": 18.253,
+        "throughput_prompts_per_sec": 73.5,
+        "weight_vram_mb": 597.64,
+        "peak_vram_mb": 599.77
+      },
+      {
+        "dtype": "fp32",
+        "seq_len": 64,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 3.417,
+        "per_prompt_p95_ms": 3.5767,
+        "per_prompt_p99_ms": 3.5914,
+        "batch_p50_ms": 109.344,
+        "batch_p95_ms": 114.456,
+        "batch_p99_ms": 114.926,
+        "throughput_prompts_per_sec": 292.7,
+        "weight_vram_mb": 597.64,
+        "peak_vram_mb": 663.86
+      },
+      {
+        "dtype": "fp32",
+        "seq_len": 256,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 16.7733,
+        "per_prompt_p95_ms": 18.8764,
+        "per_prompt_p99_ms": 20.8477,
+        "batch_p50_ms": 16.773,
+        "batch_p95_ms": 18.876,
+        "batch_p99_ms": 20.848,
+        "throughput_prompts_per_sec": 59.6,
+        "weight_vram_mb": 597.64,
+        "peak_vram_mb": 606.84
+      },
+      {
+        "dtype": "fp32",
+        "seq_len": 256,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 15.3461,
+        "per_prompt_p95_ms": 15.891,
+        "per_prompt_p99_ms": 15.9552,
+        "batch_p50_ms": 491.075,
+        "batch_p95_ms": 508.512,
+        "batch_p99_ms": 510.567,
+        "throughput_prompts_per_sec": 65.2,
+        "weight_vram_mb": 597.64,
+        "peak_vram_mb": 864.02
+      },
+      {
+        "dtype": "fp32",
+        "seq_len": 1024,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 83.5635,
+        "per_prompt_p95_ms": 88.0089,
+        "per_prompt_p99_ms": 89.1222,
+        "batch_p50_ms": 83.563,
+        "batch_p95_ms": 88.009,
+        "batch_p99_ms": 89.122,
+        "throughput_prompts_per_sec": 12.0,
+        "weight_vram_mb": 597.64,
+        "peak_vram_mb": 633.17
+      },
+      {
+        "dtype": "fp32",
+        "seq_len": 1024,
+        "batch_size": 32,
+        "n_iters": 25,
+        "per_prompt_p50_ms": 80.7751,
+        "per_prompt_p95_ms": 83.5205,
+        "per_prompt_p99_ms": 89.7116,
+        "batch_p50_ms": 2584.803,
+        "batch_p95_ms": 2672.655,
+        "batch_p99_ms": 2870.772,
+        "throughput_prompts_per_sec": 12.4,
+        "weight_vram_mb": 597.64,
+        "peak_vram_mb": 1687.15
+      },
+      {
+        "dtype": "fp16",
+        "seq_len": 64,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 16.8868,
+        "per_prompt_p95_ms": 22.4311,
+        "per_prompt_p99_ms": 30.828,
+        "batch_p50_ms": 16.887,
+        "batch_p95_ms": 22.431,
+        "batch_p99_ms": 30.828,
+        "throughput_prompts_per_sec": 59.2,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 305.08
+      },
+      {
+        "dtype": "fp16",
+        "seq_len": 64,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 1.2826,
+        "per_prompt_p95_ms": 1.3719,
+        "per_prompt_p99_ms": 1.3918,
+        "batch_p50_ms": 41.044,
+        "batch_p95_ms": 43.9,
+        "batch_p99_ms": 44.538,
+        "throughput_prompts_per_sec": 779.6,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 348.82
+      },
+      {
+        "dtype": "fp16",
+        "seq_len": 256,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 16.515,
+        "per_prompt_p95_ms": 18.8162,
+        "per_prompt_p99_ms": 19.6839,
+        "batch_p50_ms": 16.515,
+        "batch_p95_ms": 18.816,
+        "batch_p99_ms": 19.684,
+        "throughput_prompts_per_sec": 60.6,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 309.45
+      },
+      {
+        "dtype": "fp16",
+        "seq_len": 256,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 6.1279,
+        "per_prompt_p95_ms": 6.3215,
+        "per_prompt_p99_ms": 6.3734,
+        "batch_p50_ms": 196.093,
+        "batch_p95_ms": 202.289,
+        "batch_p99_ms": 203.947,
+        "throughput_prompts_per_sec": 163.2,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 485.89
+      },
+      {
+        "dtype": "fp16",
+        "seq_len": 1024,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 26.4474,
+        "per_prompt_p95_ms": 27.6276,
+        "per_prompt_p99_ms": 29.5143,
+        "batch_p50_ms": 26.447,
+        "batch_p95_ms": 27.628,
+        "batch_p99_ms": 29.514,
+        "throughput_prompts_per_sec": 37.8,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 327.66
+      },
+      {
+        "dtype": "fp16",
+        "seq_len": 1024,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 28.361,
+        "per_prompt_p95_ms": 29.2559,
+        "per_prompt_p99_ms": 30.1874,
+        "batch_p50_ms": 907.553,
+        "batch_p95_ms": 936.189,
+        "batch_p99_ms": 965.998,
+        "throughput_prompts_per_sec": 35.3,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 1056.64
+      },
+      {
+        "dtype": "bf16",
+        "seq_len": 64,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 16.4845,
+        "per_prompt_p95_ms": 18.9711,
+        "per_prompt_p99_ms": 21.9458,
+        "batch_p50_ms": 16.484,
+        "batch_p95_ms": 18.971,
+        "batch_p99_ms": 21.946,
+        "throughput_prompts_per_sec": 60.7,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 305.08
+      },
+      {
+        "dtype": "bf16",
+        "seq_len": 64,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 1.2649,
+        "per_prompt_p95_ms": 1.321,
+        "per_prompt_p99_ms": 1.3414,
+        "batch_p50_ms": 40.477,
+        "batch_p95_ms": 42.272,
+        "batch_p99_ms": 42.926,
+        "throughput_prompts_per_sec": 790.6,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 348.82
+      },
+      {
+        "dtype": "bf16",
+        "seq_len": 256,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 16.1244,
+        "per_prompt_p95_ms": 20.3209,
+        "per_prompt_p99_ms": 20.6392,
+        "batch_p50_ms": 16.124,
+        "batch_p95_ms": 20.321,
+        "batch_p99_ms": 20.639,
+        "throughput_prompts_per_sec": 62.0,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 309.45
+      },
+      {
+        "dtype": "bf16",
+        "seq_len": 256,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 5.9121,
+        "per_prompt_p95_ms": 6.1463,
+        "per_prompt_p99_ms": 6.2277,
+        "batch_p50_ms": 189.187,
+        "batch_p95_ms": 196.683,
+        "batch_p99_ms": 199.286,
+        "throughput_prompts_per_sec": 169.1,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 485.89
+      },
+      {
+        "dtype": "bf16",
+        "seq_len": 1024,
+        "batch_size": 1,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 26.2281,
+        "per_prompt_p95_ms": 27.8279,
+        "per_prompt_p99_ms": 28.5298,
+        "batch_p50_ms": 26.228,
+        "batch_p95_ms": 27.828,
+        "batch_p99_ms": 28.53,
+        "throughput_prompts_per_sec": 38.1,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 327.66
+      },
+      {
+        "dtype": "bf16",
+        "seq_len": 1024,
+        "batch_size": 32,
+        "n_iters": 60,
+        "per_prompt_p50_ms": 28.3157,
+        "per_prompt_p95_ms": 29.2016,
+        "per_prompt_p99_ms": 29.9978,
+        "batch_p50_ms": 906.102,
+        "batch_p95_ms": 934.453,
+        "batch_p99_ms": 959.931,
+        "throughput_prompts_per_sec": 35.3,
+        "weight_vram_mb": 304.14,
+        "peak_vram_mb": 1056.64
+      }
+    ]
+  },
+  "fresh_process_verification": {
+    "fp32_bs16_len256": {
+      "f1_unsafe": 0.974843,
+      "f1_complex": 0.962733
+    },
+    "bf16_bs16_len256": {
+      "f1_unsafe": 0.974843,
+      "f1_complex": 0.959752
+    }
+  }
+}

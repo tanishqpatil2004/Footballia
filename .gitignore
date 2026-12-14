@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Secrets & Env
+.env
+*.pem
+*.key
+
+# Artifacts, Checkpoints, Datasets, Eval Outputs
+artifacts/
+checkpoints/
+data/raw/
+data/processed/
+data/qdrant_local/
+evals/results/
+loadtest/results/
+v2/
+v3/
+v4/
+unsloth_compiled_cache/
+.repro/
+*.jsonl
+!evals/data/sample_probes.jsonl
+*.parquet
+*.safetensors
+*.bin
+*.pt
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
+Thumbs.db

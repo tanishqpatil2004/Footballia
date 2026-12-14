@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Footballia — Football Tactical &amp; Scouting Workspace</title>
+  <style>
+    :root {
+      --bg-canvas: #f8fafc;
+      --bg-sidebar: #ffffff;
+      --bg-card: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --bg-indigo-soft: #eef2ff;
+      --bg-indigo-bubble: #ede9fe;
+      --bg-emerald-soft: #ecfdf5;
+      --bg-rose-soft: #fef2f2;
+      --bg-amber-soft: #fffbeb;
+      --border: #e2e8f0;
+      --border-soft: #eef2f7;
+      --ink-primary: #0f172a;
+      --ink-secondary: #334155;
+      --ink-muted: #64748b;
+      --indigo: #5b4bff;
+      --indigo-hover: #4738e8;
+      --emerald: #10b981;
+      --emerald-dark: #059669;
+      --amber: #f59e0b;
+      --rose: #e11d48;
+      --sky: #0ea5e9;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.05);
+      --shadow-composer: 0 10px 30px rgba(15, 23, 42, 0.08);
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar Navigation Rail */
+    .sidebar {
+      width: 276px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 14px;
+      gap: 16px;
+      overflow-y: auto;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px;
+    }
+
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.02rem;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+    }
+
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--indigo), #7c3aed);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+      box-shadow: 0 3px 10px rgba(91, 75, 255, 0.28);
+    }
+
+    .new-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--ink-primary);
+      font-weight: 600;
+      font-size: 0.87rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow-sm);
+    }
+    .new-btn:hover {
+      border-color: #cbd5e1;
+      background: var(--bg-subtle);
+    }
+
+    .nav-label {
+      font-size: 0.71rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      padding: 0 8px;
+      margin-top: 2px;
+    }
+
+    .wf-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .wf-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .wf-item:hover {
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+    .wf-item.active {
+      background: var(--bg-indigo-soft);
+      color: var(--indigo);
+      border-color: rgba(91, 75, 255, 0.16);
+    }
+    .wf-item-ico {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.82rem;
+      flex-shrink: 0;
+      background: var(--bg-subtle);
+      margin-top: 1px;
+    }
+    .wf-item.active .wf-item-ico {
+      background: rgba(91, 75, 255, 0.14);
+      color: var(--indigo);
+    }
+    .wf-item-title {
+      font-size: 0.85rem;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+    .wf-item-sub {
+      font-size: 0.74rem;
+      color: var(--ink-muted);
+      margin-top: 2px;
+      line-height: 1.25;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .hist-item {
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 0.8rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .hist-item:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+
+    /* Main Workspace Canvas */
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      background: var(--bg-canvas);
+      position: relative;
+    }
+
+    .topbar {
+      height: 56px;
+      flex-shrink: 0;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .mode-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-indigo-soft);
+      color: var(--indigo);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-emerald-soft);
+      color: var(--emerald-dark);
+      font-size: 0.76rem;
+      font-weight: 600;
+      border: 1px solid rgba(16, 185, 129, 0.22);
+    }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+    }
+
+    .stream-wrap {
+      flex: 1;
+      overflow-y: auto;
+      padding: 26px 24px 16px;
+    }
+
+    .stream-inner {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Empty Welcome State */
+    .welcome-hero {
+      padding: 28px 10px 8px;
+      text-align: center;
+    }
+    .welcome-hero h1 {
+      margin: 0 0 8px;
+      font-size: 1.65rem;
+      letter-spacing: -0.025em;
+      color: var(--ink-primary);
+    }
+    .welcome-hero p {
+      margin: 0 auto 22px;
+      max-width: 540px;
+      color: var(--ink-muted);
+      font-size: 0.94rem;
+      line-height: 1.5;
+    }
+
+    .starter-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px;
+      text-align: left;
+    }
+    .starter-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 13px 14px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      box-shadow: var(--shadow-sm);
+    }
+    .starter-card:hover {
+      border-color: var(--indigo);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-1px);
+    }
+    .starter-tag {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--indigo);
+      background: var(--bg-indigo-soft);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 7px;
+    }
+    .starter-q {
+      font-size: 0.84rem;
+      color: var(--ink-primary);
+      font-weight: 500;
+      line-height: 1.38;
+    }
+
+    /* Conversation Turn Bubbles & Cards */
+    .turn-user-row {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .user-bubble {
+      max-width: 78%;
+      background: var(--bg-indigo-bubble);
+      color: #1e1b4b;
+      padding: 11px 16px;
+      border-radius: 18px 18px 4px 18px;
+      font-size: 0.93rem;
+      line-height: 1.45;
+      font-weight: 500;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .turn-bot {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .tool-disclosure summary {
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.81rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      cursor: pointer;
+      user-select: none;
+      padding: 4px 2px;
+    }
+    .tool-disclosure summary:hover { color: var(--ink-primary); }
+    .tool-disclosure summary .chk { color: var(--emerald); font-weight: 800; }
+    .tool-panel {
+      margin-top: 8px;
+      padding: 12px 14px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-size: 0.81rem;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border);
+    }
+    .chip.indigo { background: var(--bg-indigo-soft); color: var(--indigo); border-color: rgba(91, 75, 255, 0.18); }
+    .chip.emerald { background: var(--bg-emerald-soft); color: var(--emerald-dark); border-color: rgba(16, 185, 129, 0.24); }
+    .chip.rose { background: var(--bg-rose-soft); color: var(--rose); border-color: rgba(225, 29, 72, 0.22); }
+    .chip.amber { background: var(--bg-amber-soft); color: #b45309; border-color: rgba(245, 158, 11, 0.25); }
+
+    .result-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .card-title {
+      font-size: 1.12rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    /* Probability Bar */
+    .prob-track {
+      height: 11px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: var(--bg-subtle);
+      margin: 10px 0 8px;
+    }
+    .seg-home { background: linear-gradient(90deg, var(--indigo), #6366f1); }
+    .seg-draw { background: #cbd5e1; }
+    .seg-away { background: linear-gradient(90deg, #10b981, #34d399); }
+
+    .prob-legend {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 14px;
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 5px;
+    }
+
+    /* Scoreboard Banner */
+    .scoreboard-hero {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 18px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, #f8fafc, #eef2ff);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .sb-team { font-weight: 700; font-size: 1rem; color: var(--ink-primary); }
+    .sb-team.away { text-align: right; }
+    .sb-score {
+      padding: 6px 16px;
+      border-radius: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: var(--indigo);
+      letter-spacing: 0.04em;
+      box-shadow: var(--shadow-sm);
+    }
+    .xg-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--ink-secondary);
+      margin-bottom: 12px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--bg-subtle);
+    }
+
+    .summary-text {
+      font-size: 0.92rem;
+      color: var(--ink-secondary);
+      line-height: 1.55;
+      margin: 0 0 14px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .sub-box {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .sub-box h4 {
+      margin: 0 0 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ink-primary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .sub-box ul {
+      margin: 0;
+      padding-left: 17px;
+      font-size: 0.85rem;
+      color: var(--ink-secondary);
+      line-height: 1.5;
+    }
+    .sub-box li + li { margin-top: 4px; }
+
+    /* Candidate Cards (Replacement / Signing) */
+    .cand-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .cand-item {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 15px;
+    }
+    .cand-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+    .cand-name { font-weight: 700; font-size: 0.96rem; color: var(--ink-primary); }
+    .cand-meta { font-size: 0.8rem; color: var(--ink-muted); font-weight: 500; }
+    .cand-body { font-size: 0.85rem; color: var(--ink-secondary); line-height: 1.45; }
+    .cand-foot { font-size: 0.81rem; color: var(--ink-muted); margin-top: 4px; }
+
+    /* Lineup Table */
+    .xi-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+      margin-bottom: 14px;
+    }
+    .xi-table th {
+      text-align: left;
+      padding: 8px 10px;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      border-bottom: 1px solid var(--border);
+    }
+    .xi-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--ink-secondary);
+    }
+    .xi-table tr:last-child td { border-bottom: none; }
+    .pos-tag {
+      display: inline-block;
+      min-width: 40px;
+      text-align: center;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      background: var(--bg-indigo-soft);
+      color: var(--indigo);
+    }
+
+    /* Tactical Pitch Formation Graphic */
+    .pitch-board {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      padding: 36px 28px 34px;
+      min-height: 440px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      margin-bottom: 18px;
+      background: repeating-linear-gradient(
+        180deg,
+        #16793c 0px,
+        #16793c 52px,
+        #198744 52px,
+        #198744 104px
+      );
+      border: 2px solid rgba(255, 255, 255, 0.72);
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14), var(--shadow-sm);
+    }
+    .pitch-markings {
+      position: absolute;
+      inset: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.38);
+      border-radius: 8px;
+      pointer-events: none;
+    }
+    .pitch-halfway {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.36);
+    }
+    .pitch-center-circle {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 92px;
+      height: 92px;
+      transform: translate(-50%, -50%);
+      border: 2px solid rgba(255, 255, 255, 0.36);
+      border-radius: 50%;
+    }
+    .pitch-box-top {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      width: 46%;
+      height: 60px;
+      transform: translateX(-50%);
+      border: 2px solid rgba(255, 255, 255, 0.36);
+      border-top: none;
+    }
+    .pitch-box-bot {
+      position: absolute;
+      left: 50%;
+      bottom: 0;
+      width: 46%;
+      height: 60px;
+      transform: translateX(-50%);
+      border: 2px solid rgba(255, 255, 255, 0.36);
+      border-bottom: none;
+    }
+    .pitch-rows {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      gap: 26px;
+      width: 100%;
+    }
+    .pitch-row {
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: nowrap;
+    }
+    .pitch-player {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      min-width: 84px;
+      max-width: 136px;
+      text-align: center;
+    }
+    .jersey-node {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: var(--indigo);
+      border: 2.5px solid #4f46e5;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+    }
+    .jersey-node.gk {
+      background: #fef3c7;
+      color: #b45309;
+      border-color: #f59e0b;
+    }
+    .player-pill {
+      background: rgba(255, 255, 255, 0.96);
+      color: #0f172a;
+      font-size: 0.77rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 8px;
+      line-height: 1.3;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+      max-width: 136px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .xi-details {
+      margin-bottom: 14px;
+    }
+    .xi-details summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--indigo);
+      margin-bottom: 8px;
+      user-select: none;
+    }
+
+    .sources-list {
+      margin: 6px 0 0;
+      padding-left: 16px;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+    }
+    .sources-list a {
+      color: var(--indigo);
+      text-decoration: none;
+      word-break: break-all;
+    }
+    .sources-list a:hover { text-decoration: underline; }
+
+    /* Follow-up Quick Action Pills */
+    .followup-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 2px;
+    }
+    .followup-btn {
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--ink-secondary);
+      font-size: 0.79rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .followup-btn:hover {
+      border-color: var(--indigo);
+      color: var(--indigo);
+      background: var(--bg-indigo-soft);
+    }
+
+    /* Loading & Notice Cards */
+    .loading-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      color: var(--ink-secondary);
+      font-size: 0.88rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid var(--bg-indigo-soft);
+      border-top-color: var(--indigo);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .notice-card {
+      padding: 13px 16px;
+      border-radius: 14px;
+      background: var(--bg-amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #92400e;
+      font-size: 0.88rem;
+      line-height: 1.45;
+    }
+
+    /* Bottom Docked Composer */
+    .composer-dock {
+      padding: 10px 24px 18px;
+      background: linear-gradient(180deg, rgba(248, 250, 252, 0) 0%, var(--bg-canvas) 28%);
+    }
+    .composer-box {
+      max-width: 820px;
+      margin: 0 auto;
+      background: var(--bg-card);
+      border: 1px solid #cbd5e1;
+      border-radius: 18px;
+      padding: 11px 13px 10px 16px;
+      box-shadow: var(--shadow-composer);
+      transition: border-color 0.15s ease;
+    }
+    .composer-box:focus-within { border-color: var(--indigo); }
+    .composer-box textarea {
+      width: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--ink-primary);
+      font-family: var(--sans);
+      font-size: 0.94rem;
+      line-height: 1.45;
+      min-height: 28px;
+      max-height: 130px;
+    }
+    .composer-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .composer-hint {
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .send-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      border: none;
+      background: var(--emerald);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: 0 3px 10px rgba(16, 185, 129, 0.28);
+    }
+    .send-btn:hover { background: var(--emerald-dark); transform: translateY(-1px); }
+    .send-btn:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
+
+    @media (max-width: 820px) {
+      .sidebar { display: none; }
+      .stream-wrap, .composer-dock { padding-left: 14px; padding-right: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-row">
+        <div class="brand-mark">
+          <span class="brand-icon">&#9917;</span>
+          <span>PitchIQ Copilot</span>
+        </div>
+      </div>
+
+      <button class="new-btn" id="newThreadBtn">
+        <span>+</span> New Analysis
+      </button>
+
+      <div class="nav-label">Workflows</div>
+      <div class="wf-list" id="wfNav">
+        <button class="wf-item active" data-wf="" data-label="Auto-Detect">
+          <span class="wf-item-ico">&#10024;</span>
+          <div>
+            <div class="wf-item-title">Auto-Detect Workflow</div>
+            <div class="wf-item-sub">Route any match or scouting ask</div>
+          </div>
+        </button>
+        <button class="wf-item" data-wf="predict_winner" data-label="Match Winner" data-prompt="Predict the winner between Barcelona and Malaga.">
+          <span class="wf-item-ico">&#127942;</span>
+          <div>
+            <div class="wf-item-title">Match Winner</div>
+            <div class="wf-item-sub">Win probabilities &amp; form edge</div>
+          </div>
+        </button>
+        <button class="wf-item" data-wf="predict_scoreboard" data-label="Scoreboard & xG" data-prompt="Predict the exact scoreboard and expected goals for Barcelona vs Malaga.">
+          <span class="wf-item-ico">&#128202;</span>
+          <div>
+            <div class="wf-item-title">Scoreboard &amp; xG</div>
+            <div class="wf-item-sub">Scoreline, xG &amp; likely scorers</div>
+          </div>
+        </button>
+        <button class="wf-item" data-wf="predict_player_replacement" data-label="Player Replacement" data-prompt="Predict the perfect replacement for Rodri at Manchester City considering ball recoveries, progressive carries, dribbles, and off-the-ball movement.">
+          <span class="wf-item-ico">&#128260;</span>
+          <div>
+            <div class="wf-item-title">Player Replacement</div>
+            <div class="wf-item-sub">External role-matched successors</div>
+          </div>
+        </button>
+        <button class="wf-item" data-wf="suggest_signing" data-label="Signing Scout" data-prompt="Suggest the perfect left-wing signing for Chelsea focusing on dribbles, ball recoveries, and pressing.">
+          <span class="wf-item-ico">&#127919;</span>
+          <div>
+            <div class="wf-item-title">Signing Scout</div>
+            <div class="wf-item-sub">Squad gaps &amp; transfer shortlist</div>
+          </div>
+        </button>
+        <button class="wf-item" data-wf="suggest_lineup" data-label="Starting Lineup" data-prompt="Suggest the best Barcelona lineup against Malaga.">
+          <span class="wf-item-ico">&#128203;</span>
+          <div>
+            <div class="wf-item-title">Starting Lineup</div>
+            <div class="wf-item-sub">Fit XI, injuries &amp; match plan</div>
+          </div>
+        </button>
+      </div>
+
+      <div class="nav-label">Recent Analyses</div>
+      <div class="history-list" id="historyList"></div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span>Football Intelligence Workspace</span>
+        </div>
+      </header>
+
+      <div class="stream-wrap" id="streamWrap">
+        <div class="stream-inner" id="streamInner"></div>
+      </div>
+
+      <div class="composer-dock">
+        <div class="composer-box">
+          <textarea id="wfQuery" rows="2" placeholder="Ask about a match winner, scoreline &amp; xG, player replacement, transfer target, or starting XI..."></textarea>
+          <div class="composer-foot">
+            <div class="composer-hint">
+              <span>Press Enter to run</span>
+            </div>
+            <button class="send-btn" id="runWfBtn" title="Run analysis" aria-label="Run analysis">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5"></line>
+                <polyline points="5 12 12 5 19 12"></polyline>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+
+    let selectedWorkflow = "";
+    let selectedLabel = "Auto-Detect";
+    let sessionHistory = [];
+    let isRunning = false;
+
+    const streamInner = document.getElementById("streamInner");
+    const streamWrap = document.getElementById("streamWrap");
+    const queryBox = document.getElementById("wfQuery");
+    const runBtn = document.getElementById("runWfBtn");
+
+    function splitTeams(matchStr) {
+      const parts = String(matchStr || "").split(/\s+vs\.?\s+/i);
+      if (parts.length >= 2) return [parts[0].trim(), parts[1].trim()];
+      return ["Home", "Away"];
+    }
+
+    function selectWorkflow(wfKey, label, samplePrompt) {
+      selectedWorkflow = wfKey || "";
+      selectedLabel = label || "Auto-Detect";
+      document.querySelectorAll("#wfNav .wf-item").forEach((el) => {
+        el.classList.toggle("active", (el.dataset.wf || "") === selectedWorkflow);
+      });
+      if (samplePrompt) {
+        queryBox.value = samplePrompt;
+        queryBox.focus();
+      }
+    }
+
+    function renderPitchFormation(xi, formationStr) {
+      const players = Array.isArray(xi) ? xi.slice() : [];
+      if (!players.length) return "";
+      const isGk = (s) => /^gk|goal/i.test(String(s.position || ""));
+      let gk = players.find(isGk) || players[0];
+      const outfield = players.filter((p) => p !== gk);
+
+      const posNorm = (s) => String(s.position || "").trim().toLowerCase();
+      const roleNorm = (s) => String(s.tactical_role || "").trim().toLowerCase();
+      const isDef = (s) => /^(?:def|df|cb|lcb|rcb|lb|rb|lwb|rwb|fb|wb|back|defender)/.test(posNorm(s));
+      const isStriker = (s) =>
+        /^(?:st|cf|ss|striker|centre[- ]?forward|center[- ]?forward)/.test(posNorm(s))
+        || /\b(?:striker|centre[- ]?forward|center[- ]?forward|no\.?\s*9|#9|target man)\b/.test(roleNorm(s));
+      const isWing = (s) => /^(?:lw|rw|lf|rf|lm|rm|wing|winger)/.test(posNorm(s));
+      const isCam = (s) => /^(?:cam|lam|ram|am|attacking mid|no\.?\s*10|#10)/.test(posNorm(s)) || /\b(?:attacking mid|no\.?\s*10|#10|playmaker)\b/.test(roleNorm(s));
+      const isFwd = (s) => /^(?:fwd|fw|att|st|cf|lw|rw|lf|rf|ss|wing|winger|forward|striker)/.test(posNorm(s));
+
+      // Sort players Left -> Center -> Right within a band
+      const lrRank = (s) => {
+        const p = posNorm(s);
+        const r = roleNorm(s);
+        if (/^(?:l|left)/.test(p) || /\bleft\b/.test(r)) return 0;
+        if (/^(?:r|right)/.test(p) || /\bright\b/.test(r)) return 2;
+        return 1;
+      };
+      const sortLR = (arr) => arr.slice().sort((a, b) => lrRank(a) - lrRank(b));
+
+      const counts = String(formationStr || "4-3-3")
+        .split("-")
+        .map((n) => parseInt(n.trim(), 10))
+        .filter((n) => !Number.isNaN(n) && n > 0);
+      const validShape = counts.length >= 3 && counts.reduce((a, b) => a + b, 0) === outfield.length;
+
+      const defs = sortLR(outfield.filter(isDef));
+      const nonDefs = outfield.filter((p) => !isDef(p));
+
+      let topToBottomRows = [];
+      if (validShape && counts.length === 4 && defs.length === counts[0]) {
+        // Support 4-line tactical shapes like 4-2-3-1, 3-4-2-1, 4-1-4-1 cleanly
+        const stNeed = counts[3];
+        const amNeed = counts[2];
+        const dmNeed = counts[1];
+        const remaining = nonDefs.slice();
+        const takeByPred = (pred, need) => {
+          const picked = [];
+          for (let i = 0; i < remaining.length && picked.length < need; i++) {
+            if (pred(remaining[i])) {
+              picked.push(remaining.splice(i, 1)[0]);
+              i--;
+            }
+          }
+          return picked;
+        };
+        const stRow = takeByPred(isStriker, stNeed);
+        // Prefer attacking midfielders/wingers in band 3, holding/central mids in band 2
+        const amRow = takeByPred((s) => isCam(s) || isWing(s), amNeed);
+        const dmRow = takeByPred((s) => !isFwd(s) && !isWing(s) && !isStriker(s), dmNeed);
+        // Fill any generic FWD/MID slots without crossing bands arbitrarily
+        while (stRow.length < stNeed && remaining.length) {
+          const idxF = remaining.findIndex((s) => isFwd(s));
+          stRow.push(remaining.splice(idxF >= 0 ? idxF : remaining.length - 1, 1)[0]);
+        }
+        while (amRow.length < amNeed && remaining.length) {
+          amRow.push(remaining.shift());
+        }
+        while (dmRow.length < dmNeed && remaining.length) {
+          dmRow.push(remaining.shift());
+        }
+        topToBottomRows = [sortLR(stRow), sortLR(amRow), sortLR(dmRow), defs, [gk]].filter((r) => r.length);
+      } else {
+        const fwds = sortLR(nonDefs.filter(isFwd));
+        const mids = sortLR(nonDefs.filter((p) => !isFwd(p)));
+        if (defs.length && fwds.length) {
+          if (fwds.length) topToBottomRows.push(fwds);
+          if (mids.length) topToBottomRows.push(mids);
+          if (defs.length) topToBottomRows.push(defs);
+          topToBottomRows.push([gk]);
+        } else {
+          let shape = validShape ? counts : (outfield.length === 10 ? [4, 3, 3] : [Math.max(1, Math.round(outfield.length * 0.4)), Math.max(0, outfield.length - Math.max(1, Math.round(outfield.length * 0.4)) - Math.max(1, Math.round(outfield.length * 0.3))), Math.max(1, Math.round(outfield.length * 0.3))].filter((n) => n > 0));
+          const bottomToTopLines = [];
+          let idx = 0;
+          for (const c of shape) {
+            bottomToTopLines.push(outfield.slice(idx, idx + c));
+            idx += c;
+          }
+          if (idx < outfield.length && bottomToTopLines.length) {
+            bottomToTopLines[bottomToTopLines.length - 1].push(...outfield.slice(idx));
+          }
+          topToBottomRows = [...bottomToTopLines.reverse(), [gk]];
+        }
+      }
+
+      const shortName = (full) => {
+        const parts = String(full || "").trim().split(/\s+/);
+        if (parts.length >= 2 && parts[0].length <= 4) return parts.join(" ");
+        return parts.length >= 2 ? parts.slice(-1)[0] : parts[0];
+      };
+
+      const rowsHtml = topToBottomRows.map((row) => `
+        <div class="pitch-row">
+          ${row.map((slot) => {
+            const gkCls = isGk(slot) ? " gk" : "";
+            const full = String(slot.player || "");
+            const posShort = String(slot.position || "XI").slice(0, 4).toUpperCase();
+            return `
+              <div class="pitch-player" title="${esc(full)} (${esc(slot.tactical_role)})">
+                <span class="jersey-node${gkCls}">${esc(posShort)}</span>
+                <span class="player-pill">${esc(full.length > 16 ? shortName(full) : full)}</span>
+              </div>`;
+          }).join("")}
+        </div>`).join("");
+
+      return `
+        <div class="pitch-board">
+          <div class="pitch-markings">
+            <div class="pitch-box-top"></div>
+            <div class="pitch-halfway"></div>
+            <div class="pitch-center-circle"></div>
+            <div class="pitch-box-bot"></div>
+          </div>
+          <div class="pitch-rows">${rowsHtml}</div>
+        </div>`;
+    }
+
+    document.querySelectorAll("#wfNav .wf-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectWorkflow(btn.dataset.wf, btn.dataset.label, btn.dataset.prompt);
+      });
+    });
+
+    function renderWelcome() {
+      streamInner.innerHTML = `
+        <div class="welcome-hero">
+          <h1>Live Football Match &amp; Scouting Assistant</h1>
+          <p>Choose a workflow or ask naturally. Every analysis pulls live fixture form, injury reports, squad rosters, and market links before rendering structured recommendations.</p>
+          <div class="starter-grid">
+            <div class="starter-card" data-wf="predict_winner" data-lbl="Match Winner" data-q="Predict the winner between Barcelona and Malaga.">
+              <span class="starter-tag">Match Winner</span>
+              <div class="starter-q">Predict the winner between Barcelona and Malaga.</div>
+            </div>
+            <div class="starter-card" data-wf="predict_scoreboard" data-lbl="Scoreboard & xG" data-q="Predict the exact scoreboard and expected goals for Barcelona vs Malaga.">
+              <span class="starter-tag">Scoreboard &amp; xG</span>
+              <div class="starter-q">Predict the exact scoreboard and expected goals for Barcelona vs Malaga.</div>
+            </div>
+            <div class="starter-card" data-wf="predict_player_replacement" data-lbl="Player Replacement" data-q="Predict the perfect replacement for Rodri at Manchester City considering ball recoveries, progressive carries, dribbles, and off-the-ball movement.">
+              <span class="starter-tag">Player Replacement</span>
+              <div class="starter-q">Predict the perfect replacement for Rodri at Manchester City.</div>
+            </div>
+            <div class="starter-card" data-wf="suggest_signing" data-lbl="Signing Scout" data-q="Suggest the perfect left-wing signing for Chelsea focusing on dribbles, ball recoveries, and pressing.">
+              <span class="starter-tag">Signing Scout</span>
+              <div class="starter-q">Suggest the perfect left-wing signing for Chelsea.</div>
+            </div>
+            <div class="starter-card" data-wf="suggest_lineup" data-lbl="Starting Lineup" data-q="Suggest the best Barcelona lineup against Malaga.">
+              <span class="starter-tag">Starting Lineup</span>
+              <div class="starter-q">Suggest the best Barcelona lineup against Malaga.</div>
+            </div>
+          </div>
+        </div>`;
+      streamInner.querySelectorAll(".starter-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          selectWorkflow(card.dataset.wf, card.dataset.lbl, card.dataset.q);
+          executeQuery(card.dataset.q);
+        });
+      });
+    }
+
+    document.getElementById("newThreadBtn").addEventListener("click", () => {
+      renderWelcome();
+      queryBox.value = "";
+      queryBox.focus();
+    });
+
+    function addHistoryEntry(q, wf) {
+      sessionHistory.unshift({ q, wf });
+      sessionHistory = sessionHistory.slice(0, 12);
+      const list = document.getElementById("historyList");
+      list.innerHTML = sessionHistory.map((it, idx) =>
+        `<button class="hist-item" data-idx="${idx}" title="${esc(it.q)}">${esc(it.q)}</button>`
+      ).join("");
+      list.querySelectorAll(".hist-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = sessionHistory[Number(btn.dataset.idx)];
+          if (!item) return;
+          queryBox.value = item.q;
+          queryBox.focus();
+        });
+      });
+    }
+
+    function renderStructuredCard(data) {
+      const out = data.validated_output || {};
+      const wf = data.workflow;
+      let bodyHtml = "";
+      let followups = [];
+
+      if (wf === "predict_winner" && out.win_probabilities) {
+        const [teamA, teamB] = splitTeams(out.match);
+        const p = out.win_probabilities;
+        const h = Number(p.home_pct <= 1 ? p.home_pct * 100 : p.home_pct).toFixed(1);
+        const dr = Number(p.draw_pct <= 1 ? p.draw_pct * 100 : p.draw_pct).toFixed(1);
+        const a = Number(p.away_pct <= 1 ? p.away_pct * 100 : p.away_pct).toFixed(1);
+        const conf = Math.round(Number(out.confidence || 0) * 100);
+        bodyHtml = `
+          <div class="card-header">
+            <div class="card-title">${esc(out.match)}</div>
+            <span class="chip emerald">Winner: ${esc(out.predicted_winner)} (${conf}% conf)</span>
+          </div>
+          <div class="prob-track">
+            <div class="seg-home" style="width:${h}%"></div>
+            <div class="seg-draw" style="width:${dr}%"></div>
+            <div class="seg-away" style="width:${a}%"></div>
+          </div>
+          <div class="prob-legend">
+            <span><i class="legend-dot" style="background:var(--indigo)"></i>${esc(teamA)}: ${h}%</span>
+            <span><i class="legend-dot" style="background:#94a3b8"></i>Draw: ${dr}%</span>
+            <span><i class="legend-dot" style="background:var(--emerald)"></i>${esc(teamB)}: ${a}%</span>
+          </div>
+          <p class="summary-text">${esc(out.recent_form_summary)}</p>
+          <div class="two-col">
+            <div class="sub-box">
+              <h4>Key Tactical Factors</h4>
+              <ul>${(out.key_tactical_factors || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+            </div>
+            ${(out.injury_and_availability_notes && out.injury_and_availability_notes.length) ? `
+            <div class="sub-box">
+              <h4>Injury &amp; Availability</h4>
+              <ul>${out.injury_and_availability_notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
+            </div>` : ""}
+          </div>`;
+        followups = [
+          { label: "Projected Scoreboard & xG", wf: "predict_scoreboard", q: `Predict the exact scoreboard and expected goals for ${out.match}.` },
+          { label: `Suggest ${teamA} Lineup`, wf: "suggest_lineup", q: `Suggest the best ${teamA} lineup against ${teamB}.` },
+        ];
+      } else if (wf === "predict_scoreboard") {
+        const [teamA, teamB] = splitTeams(out.match);
+        const scorers = (out.likely_goalscorers || []).map((g) => `<span class="chip indigo">${esc(g)}</span>`).join("");
+        bodyHtml = `
+          <div class="scoreboard-hero">
+            <div class="sb-team">${esc(teamA)}</div>
+            <div class="sb-score">${esc(out.predicted_scoreline)}</div>
+            <div class="sb-team away">${esc(teamB)}</div>
+          </div>
+          <div class="xg-row">
+            <span>Expected Goals (xG)</span>
+            <span><strong>${esc(teamA)}</strong> ${esc(out.expected_goals?.home_xg)} &nbsp;&ndash;&nbsp; ${esc(out.expected_goals?.away_xg)} <strong>${esc(teamB)}</strong></span>
+          </div>
+          <p class="summary-text">${esc(out.match_script_summary)}</p>
+          ${scorers ? `<div style="margin-top:8px;"><div class="nav-label" style="padding:0;margin-bottom:6px;">Likely Goalscorers</div><div class="chip-row">${scorers}</div></div>` : ""}`;
+        followups = [
+          { label: "Match Winner Probabilities", wf: "predict_winner", q: `Predict the winner between ${teamA} and ${teamB}.` },
+          { label: `Suggest ${teamA} Lineup`, wf: "suggest_lineup", q: `Suggest the best ${teamA} lineup against ${teamB}.` },
+        ];
+      } else if (wf === "predict_player_replacement") {
+        bodyHtml = `
+          <div class="card-header">
+            <div class="card-title">Replacing ${esc(out.departing_player)}</div>
+            <span class="chip indigo">${esc(out.club)} &bull; ${esc(out.departing_player_position || "Target Role")}</span>
+          </div>
+          <p class="summary-text">${esc(out.tactical_rationale)}</p>
+          <div class="cand-stack">
+            ${(out.recommended_replacements || []).map((c) => `
+              <div class="cand-item">
+                <div class="cand-head">
+                  <div>
+                    <span class="cand-name">${esc(c.name)}</span>
+                    <span class="cand-meta"> &middot; ${esc(c.current_club)}${c.position ? ` &middot; ${esc(c.position)}` : ""}</span>
+                  </div>
+                  <span class="chip emerald">Fit ${esc(c.fit_score)}/10</span>
+                </div>
+                <div class="cand-body">${esc(c.stats_comparison)}</div>
+                <div class="cand-foot">${esc(c.playstyle_and_off_ball_fit)}</div>
+              </div>`).join("")}
+          </div>`;
+      } else if (wf === "suggest_signing") {
+        bodyHtml = `
+          <div class="card-header">
+            <div class="card-title">${esc(out.club)} Recruitment Shortlist</div>
+            <span class="chip indigo">Target: ${esc(out.position_needed)}</span>
+          </div>
+          <p class="summary-text">${esc(out.squad_tactical_gap)}</p>
+          <div class="cand-stack">
+            ${(out.recommended_signings || []).map((s) => `
+              <div class="cand-item">
+                <div class="cand-head">
+                  <div>
+                    <span class="cand-name">${esc(s.player)}</span>
+                    <span class="cand-meta"> &middot; ${esc(s.current_club)} &middot; ${esc(s.position)}</span>
+                  </div>
+                  <span class="chip emerald">Fit ${esc(s.fit_score)}/10</span>
+                </div>
+                <div class="cand-body">${esc(s.key_metrics_summary)}</div>
+                <div class="cand-foot">${esc(s.playstyle_fit)}</div>
+              </div>`).join("")}
+          </div>`;
+      } else if (wf === "suggest_lineup") {
+        const unavail = out.unavailable_or_injured || [];
+        const weaknesses = out.opponent_weaknesses_targeted || [];
+        const pitchHtml = renderPitchFormation(out.starting_xi || [], out.formation);
+        bodyHtml = `
+          <div class="card-header">
+            <div class="card-title">${esc(out.team)} vs ${esc(out.opponent)}</div>
+            <span class="chip indigo">Formation ${esc(out.formation)} (${(out.starting_xi || []).length} Players)</span>
+          </div>
+          ${pitchHtml}
+          <details class="xi-details">
+            <summary>View Tactical Roles &amp; Lineup Table &#9662;</summary>
+            <table class="xi-table">
+              <thead><tr><th>Pos</th><th>Player</th><th>Tactical Role</th></tr></thead>
+              <tbody>
+                ${(out.starting_xi || []).map((slot) => `
+                  <tr>
+                    <td><span class="pos-tag">${esc(slot.position)}</span></td>
+                    <td><strong>${esc(slot.player)}</strong></td>
+                    <td>${esc(slot.tactical_role)}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </details>
+          ${unavail.length ? `
+            <div style="margin-bottom:12px;">
+              <div class="nav-label" style="padding:0;margin-bottom:6px;color:var(--rose);">Unavailable / Injured (Excluded)</div>
+              <div class="chip-row">${unavail.map((u) => `<span class="chip rose">${esc(u)}</span>`).join("")}</div>
+            </div>` : ""}
+          <div class="two-col">
+            <div class="sub-box">
+              <h4>Tactical Instructions</h4>
+              <ul>${(out.tactical_instructions || []).map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
+            </div>
+            ${weaknesses.length ? `
+            <div class="sub-box">
+              <h4>Opponent Weaknesses Targeted</h4>
+              <ul>${weaknesses.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
+            </div>` : ""}
+          </div>`;
+        followups = [
+          { label: "Match Winner Probabilities", wf: "predict_winner", q: `Predict the winner between ${out.team} and ${out.opponent}.` },
+          { label: "Scoreboard & xG", wf: "predict_scoreboard", q: `Predict the exact scoreboard and expected goals for ${out.team} vs ${out.opponent}.` },
+        ];
+      }
+
+      const workers = data.workers_and_tools_used || [];
+      const sources = data.live_sources || [];
+      const followHtml = followups.length
+        ? `<div class="followup-row">${followups.map((f) =>
+            `<button class="followup-btn" data-wf="${esc(f.wf)}" data-q="${esc(f.q)}">${esc(f.label)}</button>`
+          ).join("")}</div>`
+        : "";
+
+      return `
+        <details class="tool-disclosure">
+          <summary><span class="chk">&#10003;</span> Researched ${workers.length} live data workers &amp; ${sources.length} sources &#9662;</summary>
+          <div class="tool-panel">
+            <div class="chip-row">${workers.map((w) => `<span class="chip">${esc(w)}</span>`).join("")}</div>
+            ${sources.length ? `<ul class="sources-list">${sources.map((u) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></li>`).join("")}</ul>` : ""}
+          </div>
+        </details>
+        <div class="result-card">${bodyHtml}</div>
+        ${followHtml}
+      `;
+    }
+
+    async function executeQuery(customQuery) {
+      const q = (customQuery ?? queryBox.value).trim();
+      if (!q || isRunning) return;
+
+      if (streamInner.querySelector(".welcome-hero")) {
+        streamInner.innerHTML = "";
+      }
+
+      isRunning = true;
+      runBtn.disabled = true;
+      queryBox.value = "";
+
+      const userRow = document.createElement("div");
+      userRow.className = "turn-user-row";
+      userRow.innerHTML = `<div class="user-bubble">${esc(q)}</div>`;
+      streamInner.appendChild(userRow);
+
+      const botWrap = document.createElement("div");
+      botWrap.className = "turn-bot";
+      botWrap.innerHTML = `
+        <div class="loading-card">
+          <div class="spinner"></div>
+          <span>Searching live match previews, squad rosters, injury news, and scouting reports...</span>
+        </div>`;
+      streamInner.appendChild(botWrap);
+      streamWrap.scrollTop = streamWrap.scrollHeight;
+
+      try {
+        const payload = { query: q, model: "auto" };
+        if (selectedWorkflow) payload.workflow = selectedWorkflow;
+
+        const res = await fetch("/v1/workflows/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          const msg = res.status === 400
+            ? "Please ask one of the 5 supported football questions: match winner, scoreboard & xG, player replacement, signing target, or starting lineup."
+            : (data?.detail?.error?.message || "Could not complete that football analysis right now. Please try rephrasing.");
+          botWrap.innerHTML = `<div class="notice-card">${esc(msg)}</div>`;
+        } else {
+          addHistoryEntry(q, data.workflow);
+          botWrap.innerHTML = renderStructuredCard(data);
+          botWrap.querySelectorAll(".followup-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              selectWorkflow(btn.dataset.wf, btn.textContent);
+              executeQuery(btn.dataset.q);
+            });
+          });
+        }
+      } catch (err) {
+        botWrap.innerHTML = `<div class="notice-card">Connection error while reaching the analysis server.</div>`;
+      } finally {
+        isRunning = false;
+        runBtn.disabled = false;
+        streamWrap.scrollTop = streamWrap.scrollHeight;
+      }
+    }
+
+    runBtn.addEventListener("click", () => executeQuery());
+    queryBox.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        executeQuery();
+      }
+    });
+
+    renderWelcome();
+  </script>
+</body>
+</html>

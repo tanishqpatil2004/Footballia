@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "footballia"
+version = "0.1.0"
+description = "Open-source LLM guardrail and cost-aware adaptive router gateway for vLLM/SGLang."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.5.0",
+    "pyyaml>=6.0.2",
+    "prometheus-client>=0.21.0",
+    "qdrant-client>=1.12.0",
+    "sentence-transformers>=3.2.0",
+    "numpy>=1.26.0",
+    "ddgs>=9.0.0",
+    "beautifulsoup4>=4.12.0",
+]
+
+[project.optional-dependencies]
+train = [
+    "torch>=2.4.0",
+    "transformers>=4.48.0",
+    "datasets>=3.0.0",
+    "accelerate>=1.0.0",
+    "peft>=0.13.0",
+    "trl>=0.12.0",
+    "scikit-learn>=1.5.0",
+    # Install Unsloth separately per CUDA/PyTorch matrix: pip install unsloth
+]
+eval = [
+    "datasets>=3.0.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "matplotlib>=3.9.0",
+    "rich>=13.9.0",
+]
+loadtest = [
+    "locust>=2.32.0",
+]
+engines = [
+    "nemoguardrails>=0.11.0",
+    "guardrails-ai>=0.6.0",
+    "pydantic-ai>=0.1.0",
+]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.7.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
