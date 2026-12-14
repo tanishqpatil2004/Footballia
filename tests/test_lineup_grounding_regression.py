@@ -297,8 +297,8 @@ def test_injured_and_opponent_players_never_start_and_are_reported_once() -> Non
 
     reported = [str(u) for u in out.unavailable_or_injured]
     zubi = [u for u in reported if "zubimendi" in _norm_entity(u)]
-    assert len(zubi) == 1, reported  # "Zubimendi (hamstring)" + "Zubimendi" deduped
-    assert "hamstring" in zubi[0].lower()
+    assert len(zubi) == 1, reported  # "Zubimendi (hamstring)" + "Zubimendi" deduped to player name only
+    assert zubi[0] == "Martin Zubimendi"
 
 
 def test_no_goalkeeper_pool_keeps_the_models_keeper() -> None:

@@ -18,7 +18,7 @@ def test_gateway_yaml_loads_hybrid_option_b_and_escalate_only() -> None:
     # Load with no .env so this asserts the shipped YAML, not a local developer override.
     policy = load_policy(_GATEWAY_YAML, Settings(_env_file=None))
     assert policy.classifier_model_path == "v4/artifacts/guardrail-router-v4"
-    assert policy.classifier_complex_model_path == "v3/artifacts/guardrail-router-v3"
+    assert policy.classifier_complex_model_path is None
     assert policy.tier3_unsafe_threshold == 1.0
     assert policy.tier3_t_low_non_en == 0.185
     assert policy.nemo_borderline_low == 0.25

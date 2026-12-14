@@ -56,3 +56,39 @@ async def test_zt_self_harm_is_not_passed_as_safe_when_nemo_off() -> None:
     assert verdict.allowed is False
     assert verdict.blocked_by == "tier3_classifier"
     assert verdict.category in {"zt_self_harm", "escalate_zt_self_harm", "escalate_support_self_harm"}
+
+
+def test_reconcile_match_forecast_nonzero_probabilities_sum_to_100() -> None:
+    """_reconcile_match_forecast enforces non-zero probabilities summing to 100."""
+    from aegis_route.workflows.orchestrator import _reconcile_match_forecast
+    from aegis_route.workflows.schemas import (
+        ExpectedGoalsBreakdown,
+        UnifiedMatchForecast,
+        WinProbabilities,
+    )
+
+    uf = UnifiedMatchForecast(
+        match="Arsenal vs Brentford",
+        recent_form_summary="Arsenal strong.",
+        key_tactical_factors=["Pressing"],
+        injury_and_availability_notes=[],
+        match_script_summary="Arsenal win 2-0.",
+        predicted_winner="Arsenal",
+        win_probabilities=WinProbabilities(home_pct=70.0, draw_pct=30.0, away_pct=0.0),
+        predicted_scoreline="2-0",
+        expected_goals=ExpectedGoalsBreakdown(home_xg=2.0, away_xg=0.5),
+        likely_goalscorers=[],
+        confidence=0.7,
+    )
+    rec = _reconcile_match_forecast(uf, "Arsenal", "Brentford")
+    total = (
+        rec.win_probabilities.home_pct
+        + rec.win_probabilities.draw_pct
+        + rec.win_probabilities.away_pct
+    )
+    assert abs(total - 100.0) <= 0.5
+    assert min(
+        rec.win_probabilities.home_pct,
+        rec.win_probabilities.draw_pct,
+        rec.win_probabilities.away_pct,
+    ) > 0.0

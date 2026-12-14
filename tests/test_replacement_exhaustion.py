@@ -283,3 +283,18 @@ async def test_exhaustion_refuses_rather_than_leaking_unverified_names(patched, 
         await orch.execute_workflow(
             "suggest_signing", "Suggest a defensive midfielder signing for Arsenal.", TIER, model  # type: ignore[arg-type]
         )
+
+
+@pytest.mark.asyncio
+async def test_signing_exhaustion_sanitizes_banned_names_from_gap(patched) -> None:
+    """When retry exhaustion occurs, banned names are also scrubbed from squad_tactical_gap."""
+    payload = dict(SIGNING_PAYLOAD)
+    payload["squad_tactical_gap"] = "Declan Rice is already at the club and Martin Zubimendi too."
+    orch = WorkflowOrchestrator(copilot_runner=FootballCopilotRunner(), web_search_enabled=True)
+    model = StubbornModel("suggest_signing", payload)
+    content, _, _, _ = await orch.execute_workflow(
+        "suggest_signing", "Suggest a defensive midfielder signing for Arsenal.", TIER, model  # type: ignore[arg-type]
+    )
+    out = SigningSuggestionOutput.model_validate_json(content)
+    assert "declan rice" not in out.squad_tactical_gap.lower()
+    assert "martin zubimendi" not in out.squad_tactical_gap.lower()

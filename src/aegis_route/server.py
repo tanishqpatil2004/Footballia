@@ -473,24 +473,36 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
 
         workflow = scope.workflow
         schema_cls = WORKFLOW_SCHEMA_REGISTRY[workflow]
-        # Escalate multi-factor scouting/lineup/signing workflows to reasoning tier
+        # Escalate all 5 structured football workflows to reasoning tier (0.6B hallucinates on 10-source synthesis)
         effective_complexity = max(
             verdict.complexity_score,
-            0.70 if workflow in {"predict_player_replacement", "suggest_signing", "suggest_lineup"} else 0.35,
+            0.70,
         )
         routing = ctx.router.select_tier(req.model, req.query, effective_complexity)
         tier_cfg = ctx.policy.tiers[routing.tier_name]
         overhead_ms = (time.perf_counter() - start) * 1000.0
 
-        raw_json, runner_engine, workers_and_tools, live_sources = (
-            await ctx.workflow_orchestrator.execute_workflow(
-                workflow=workflow,
-                query=req.query,
-                tier=tier_cfg,
-                upstream=ctx.upstream,
-                temperature=req.temperature,
+        try:
+            raw_json, runner_engine, workers_and_tools, live_sources = (
+                await ctx.workflow_orchestrator.execute_workflow(
+                    workflow=workflow,
+                    query=req.query,
+                    tier=tier_cfg,
+                    upstream=ctx.upstream,
+                    temperature=req.temperature,
+                )
             )
-        )
+        except RuntimeError as exc:
+            REQUESTS_TOTAL.labels(outcome="blocked_output", tier=tier_cfg.name).inc()
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": {
+                        "message": "Model failed to parse results properly, plz try later again.",
+                        "type": "workflow_verification_error",
+                    }
+                },
+            ) from exc
         try:
             passed, validated_dict, validator_engine = ctx.output_validator.validate_structured(
                 raw_json, schema_cls

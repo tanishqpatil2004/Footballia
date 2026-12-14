@@ -23,8 +23,8 @@ class VllmForgeClient:
     def _build_forge_config(
         self,
         model_id: str,
-        gpu_memory_utilization: float = 0.50,
-        max_model_len: int = 2048,
+        gpu_memory_utilization: float = 0.68,
+        max_model_len: int = 8192,
         quantization: str = "Auto-Detect from Config",
         local_submode: str = "wsl2",
     ) -> dict[str, Any]:
@@ -79,8 +79,8 @@ class VllmForgeClient:
     async def preflight_estimate(
         self,
         model_id: str,
-        gpu_memory_utilization: float = 0.50,
-        max_model_len: int = 2048,
+        gpu_memory_utilization: float = 0.68,
+        max_model_len: int = 8192,
         quantization: str = "Auto-Detect from Config",
     ) -> dict[str, Any]:
         """Run zero-download HF inspect + pre-flight VRAM estimation via vLLM-Forge."""

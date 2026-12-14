@@ -118,27 +118,35 @@ def _search_tavily(query: str, max_results: int, api_key: str) -> list[dict[str,
 def _search_ddgs(query: str, max_results: int, topic: str) -> list[dict[str, Any]]:
     from ddgs import DDGS
 
-    with DDGS() as ddgs:
-        if topic == "news":
-            raw = list(ddgs.news(query, max_results=max_results))
-            return [
-                {
-                    "title": r.get("title", ""),
-                    "url": r.get("url", ""),
-                    "snippet": r.get("body", ""),
-                    "date": r.get("date", ""),
-                }
-                for r in raw
-            ]
-        raw = list(ddgs.text(query, max_results=max_results))
-        return [
-            {
-                "title": r.get("title", ""),
-                "url": r.get("href", ""),
-                "snippet": r.get("body", ""),
-            }
-            for r in raw
-        ]
+    for attempt in range(2):
+        try:
+            with DDGS() as ddgs:
+                if topic == "news":
+                    raw = list(ddgs.news(query, max_results=max_results))
+                    return [
+                        {
+                            "title": r.get("title", ""),
+                            "url": r.get("url", ""),
+                            "snippet": r.get("body", ""),
+                            "date": r.get("date", ""),
+                        }
+                        for r in raw
+                    ]
+                raw = list(ddgs.text(query, max_results=max_results))
+                return [
+                    {
+                        "title": r.get("title", ""),
+                        "url": r.get("href", ""),
+                        "snippet": r.get("body", ""),
+                    }
+                    for r in raw
+                ]
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.8)
+                continue
+            raise
+    return []
 
 
 def sanitize_search_results(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -360,44 +368,135 @@ def fetch_football_page(url: str, max_chars: int = 2500) -> dict[str, Any]:
 def fetch_wikipedia_player_summary(name: str) -> str:
     """Lightweight Wikipedia API fallback when DDG text search is throttled or omits bio."""
     headers = {"User-Agent": "AegisRoute/1.0 (https://example.org; dev@localhost) python-httpx"}
+    for attempt in range(2):
+        try:
+            search_resp = httpx.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "srsearch": f"{name} footballer",
+                    "srlimit": 3,
+                    "utf8": "1",
+                    "format": "json",
+                },
+                headers=headers,
+                timeout=5.0,
+            )
+            search_resp.raise_for_status()
+            hits = search_resp.json().get("query", {}).get("search", [])
+            if not hits:
+                return ""
+            page_title = ""
+            for h in hits:
+                snip = str(h.get("snippet", "")).lower()
+                if "football" in snip or "plays as" in snip or "midfielder" in snip or "defender" in snip or "forward" in snip or "goalkeeper" in snip:
+                    page_title = str(h.get("title", ""))
+                    break
+            if not page_title:
+                page_title = str(hits[0].get("title", ""))
+            if not page_title:
+                return ""
+            ext_resp = httpx.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "titles": page_title,
+                    "prop": "extracts",
+                    "exintro": "1",
+                    "explaintext": "1",
+                    "exchars": "1400",
+                    "format": "json",
+                },
+                headers=headers,
+                timeout=5.0,
+            )
+            ext_resp.raise_for_status()
+            pages = ext_resp.json().get("query", {}).get("pages", {})
+            extracts = [str(p.get("extract", "")) for p in pages.values() if isinstance(p, dict)]
+            return f"{page_title} " + " ".join(extracts).strip()
+        except Exception:
+            if attempt == 0:
+                time.sleep(0.3)
+                continue
+            return ""
+    return ""
+
+
+def fetch_wikipedia_club_squad(club_name: str) -> dict[str, list[str]]:
+    """Fetch a club's current first-team squad from Wikipedia's structured `fs player` table."""
+    import re as _re
+
+    pool: dict[str, list[str]] = {"gk": [], "def": [], "mid": [], "att": []}
+    if not club_name or len(club_name.strip()) < 2:
+        return pool
+    headers = {"User-Agent": "AegisRoute/1.0 (https://example.org; dev@localhost) python-httpx"}
     try:
         search_resp = httpx.get(
             "https://en.wikipedia.org/w/api.php",
             params={
                 "action": "query",
                 "list": "search",
-                "srsearch": f"{name} footballer",
-                "srlimit": 2,
+                "srsearch": f"{club_name.strip()} football club",
+                "srlimit": 3,
                 "utf8": "1",
                 "format": "json",
             },
             headers=headers,
-            timeout=3.5,
+            timeout=5.0,
         )
         search_resp.raise_for_status()
         hits = search_resp.json().get("query", {}).get("search", [])
         if not hits:
-            return ""
-        page_title = hits[0].get("title", "")
+            return pool
+        page_title = str(hits[0].get("title", ""))
         if not page_title:
-            return ""
-        ext_resp = httpx.get(
+            return pool
+        sec_resp = httpx.get(
+            "https://en.wikipedia.org/w/api.php",
+            params={"action": "parse", "page": page_title, "prop": "sections", "format": "json"},
+            headers=headers,
+            timeout=5.0,
+        )
+        sec_resp.raise_for_status()
+        sections = sec_resp.json().get("parse", {}).get("sections", [])
+        squad_sec = next(
+            (
+                s for s in sections
+                if str(s.get("line", "")).strip().lower() in {"current squad", "first-team squad", "first team squad"}
+            ),
+            None,
+        )
+        if not squad_sec:
+            return pool
+        wt_resp = httpx.get(
             "https://en.wikipedia.org/w/api.php",
             params={
-                "action": "query",
-                "titles": page_title,
-                "prop": "extracts",
-                "exintro": "1",
-                "explaintext": "1",
-                "exchars": "1400",
+                "action": "parse",
+                "page": page_title,
+                "section": squad_sec["index"],
+                "prop": "wikitext",
                 "format": "json",
             },
             headers=headers,
-            timeout=3.5,
+            timeout=5.0,
         )
-        ext_resp.raise_for_status()
-        pages = ext_resp.json().get("query", {}).get("pages", {})
-        extracts = [str(p.get("extract", "")) for p in pages.values() if isinstance(p, dict)]
-        return f"{page_title} " + " ".join(extracts).strip()
+        wt_resp.raise_for_status()
+        wikitext = str(wt_resp.json().get("parse", {}).get("wikitext", {}).get("*", ""))
+        pos_map = {"gk": "gk", "df": "def", "mf": "mid", "fw": "att"}
+        for m in _re.finditer(r"\{\{\s*fs\s+player\b([^}]+)\}\}", wikitext, _re.IGNORECASE):
+            body = m.group(1)
+            m_pos = _re.search(r"\bpos\s*=\s*(GK|DF|MF|FW)\b", body, _re.IGNORECASE)
+            m_name = _re.search(r"\bname\s*=\s*\[\[([^\]|]+)(?:\|([^\]]+))?\]\]", body)
+            if not m_name:
+                continue
+            raw_name = (m_name.group(2) or m_name.group(1) or "").strip()
+            raw_name = _re.sub(r"\s*\([^)]*\)\s*$", "", raw_name).strip()
+            if not raw_name or len(raw_name) < 2:
+                continue
+            grp = pos_map.get((m_pos.group(1) if m_pos else "MF").lower(), "mid")
+            if raw_name not in pool[grp]:
+                pool[grp].append(raw_name)
     except Exception:
-        return ""
+        return pool
+    return pool

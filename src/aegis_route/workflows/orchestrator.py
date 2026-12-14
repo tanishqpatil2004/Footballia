@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 import json
 import logging
+import os
 import re
 import time
 from typing import Any
@@ -17,6 +18,7 @@ from aegis_route.config import TierConfig
 from aegis_route.football.agent import FootballCopilotRunner
 from aegis_route.football.web_search import (
     fetch_football_page,
+    fetch_wikipedia_club_squad,
     fetch_wikipedia_player_summary,
     search_live_football,
 )
@@ -33,6 +35,7 @@ from aegis_route.workflows.lineup import (
     slot_fit,
     validate_shape,
 )
+from aegis_route.workflows.names import resolve_player_name
 from aegis_route.workflows.schemas import (
     WORKFLOW_SCHEMA_REGISTRY,
     ExpectedGoalsBreakdown,
@@ -48,8 +51,8 @@ from aegis_route.workflows.schemas import (
     WorkflowName,
     _clubs_match,
     _norm_entity,
-    canonicalize_player_name,
     extract_evidence_player_names,
+    is_placeholder_club,
 )
 from aegis_route.workflows.workers import (
     WorkerDossier,
@@ -175,7 +178,38 @@ def _positions_compatible(expected_pos: str, cand_pos: str) -> bool:
     g2 = _pos_group(cand_pos)
     if g1 is None or g2 is None:
         return True
-    return g1 == g2
+    if g1 != g2:
+        return False
+    if g1 == "mid":
+        e_norm = _norm_entity(expected_pos)
+        c_norm = _norm_entity(cand_pos)
+        e_cdm = bool(re.search(r"\b(?:cdm|dm|defensive mid|defensive midfielder|holding mid|pivot|anchor)\b", e_norm))
+        e_cam = bool(re.search(r"\b(?:cam|am|attacking mid|attacking midfielder|playmaker|no 10)\b", e_norm))
+        e_cm = bool(re.search(r"\b(?:cm|central mid|central midfielder|mezzala)\b", e_norm)) and not e_cdm and not e_cam
+        c_cdm = bool(re.search(r"\b(?:cdm|dm|defensive mid|defensive midfielder|holding mid|pivot|anchor)\b", c_norm))
+        c_cam = bool(re.search(r"\b(?:cam|am|attacking mid|attacking midfielder|playmaker|no 10)\b", c_norm))
+        c_cm = bool(re.search(r"\b(?:cm|central mid|central midfielder|mezzala)\b", c_norm)) and not c_cdm and not c_cam
+        if (e_cdm and (c_cm or c_cam)) or (e_cam and (c_cdm or c_cm)) or (e_cm and (c_cdm or c_cam)):
+            return False
+    if g1 == "def":
+        e_norm = _norm_entity(expected_pos)
+        c_norm = _norm_entity(cand_pos)
+        e_cb = bool(re.search(r"\b(?:cb|lcb|rcb|centre back|center back|central defender)\b", e_norm))
+        e_fb = bool(re.search(r"\b(?:lb|rb|lwb|rwb|fb|left back|right back|full back|fullback|wing back|wingback)\b", e_norm))
+        c_cb = bool(re.search(r"\b(?:cb|lcb|rcb|centre back|center back|central defender)\b", c_norm))
+        c_fb = bool(re.search(r"\b(?:lb|rb|lwb|rwb|fb|left back|right back|full back|fullback|wing back|wingback)\b", c_norm))
+        if (e_cb and c_fb) or (e_fb and c_cb):
+            return False
+    if g1 == "att":
+        e_norm = _norm_entity(expected_pos)
+        c_norm = _norm_entity(cand_pos)
+        e_st = bool(re.search(r"\b(?:striker|centre back|center forward|centre forward|centreforward|centerforward|st|cf)\b", e_norm)) and not bool(re.search(r"\bwinger|lw|rw\b", e_norm))
+        e_wg = bool(re.search(r"\b(?:winger|wing|wide|lw|rw)\b", e_norm)) and not bool(re.search(r"\bstriker|st|cf\b", e_norm))
+        c_st = bool(re.search(r"\b(?:striker|centre forward|center forward|centreforward|centerforward|st|cf)\b", c_norm)) and not bool(re.search(r"\bwinger|lw|rw\b", c_norm))
+        c_wg = bool(re.search(r"\b(?:winger|wing|wide|lw|rw)\b", c_norm)) and not bool(re.search(r"\bstriker|st|cf\b", c_norm))
+        if (e_st and c_wg) or (e_wg and c_st):
+            return False
+    return True
 
 
 _WINGER_LABELS = frozenset({"LW", "RW"})
@@ -203,7 +237,7 @@ def _fallback_role_matches(dep_pos: str, wiki_role: str) -> bool:
     if not dep_grp or dep_grp != _pos_group(wiki_role):
         return False
 
-    wants_winger = bool(re.search(r"\b(?:winger|wing|wide)\b", dep))
+    wants_winger = bool(re.search(r"\b(?:winger|wing|wide|lw|rw)\b", dep))
     wants_striker = bool(re.search(
         r"\b(?:striker|centre forward|center forward|centreforward|centerforward|st|cf)\b", dep
     ))
@@ -211,11 +245,17 @@ def _fallback_role_matches(dep_pos: str, wiki_role: str) -> bool:
     wants_dm = bool(re.search(
         r"\b(?:defensive midfielder|holding midfielder|defensive mid|pivot|cdm|dm)\b", dep
     ))
+    wants_cam = bool(re.search(
+        r"\b(?:attacking midfielder|attacking mid|playmaker|no 10|cam)\b", dep
+    ))
+    wants_cm = bool(re.search(
+        r"\b(?:central midfielder|central mid|cm)\b", dep
+    )) and not wants_dm and not wants_cam
     wants_cb = bool(re.search(r"\b(?:centre back|center back|central defender|cb)\b", dep))
     wants_fb = bool(re.search(
         r"\b(?:left back|right back|full back|fullback|wing back|wingback|lb|rb|lwb|rwb)\b", dep
     ))
-    generic = not (wants_winger or wants_striker or wants_forward or wants_dm or wants_cb or wants_fb)
+    generic = not (wants_winger or wants_striker or wants_forward or wants_dm or wants_cam or wants_cm or wants_cb or wants_fb)
 
     # A line-only Wikipedia label proves the line, never a specific slot.
     if role in {"DEF", "MID", "GK"}:
@@ -238,6 +278,10 @@ def _fallback_role_matches(dep_pos: str, wiki_role: str) -> bool:
         return role in _STRIKER_LABELS | _WINGER_LABELS
     if wants_dm:
         return role == "CDM"
+    if wants_cam:
+        return role == "CAM"
+    if wants_cm:
+        return role == "CM"
     if wants_cb:
         return role in _CENTRE_BACK_LABELS
     if wants_fb:
@@ -285,7 +329,7 @@ def _extract_unavailable_names_from_text(evidence_text: str) -> set[str]:
         r"(?:quad|hamstring|calf|groin|knee|ankle|thigh|foot|hip|back|shoulder|"
         r"adductor|abductor|muscular|muscle|metatarsal|achilles)\s+"
         r"(?:injury|issue|strain|tear|problem|surgery)|"
-        r"ruled\s+out|on\s+the\s+sidelines|out\s+until|surgery)\b",
+        r"ruled\s+out|on\s+the\s+sidelines|out\s+until|will\s+not\s+feature|won't\s+feature|not\s+feature\s+again|surgery)\b",
         re.IGNORECASE,
     )
     # "Saka and Zubimendi on the injury list" / "X, Y on the sidelines" (injury round-ups)
@@ -386,6 +430,55 @@ def _normalize_match_key(team_a: str, team_b: str) -> tuple[str, str]:
     return aliases.get(na, na), aliases.get(nb, nb)
 
 
+def _reconcile_match_script(
+    script: str,
+    home_label: str,
+    away_label: str,
+    hg: int,
+    ag: int,
+    home_xg: float,
+    away_xg: float,
+) -> str:
+    """Ensure match_script_summary never contradicts the final scoreline or outcome."""
+    raw = str(script or "").strip()
+    target_score = f"{hg}-{ag}"
+    score_mentions = re.findall(r"\b(\d+)\s*-\s*(\d+)\b", raw)
+    has_wrong_score = any(f"{a}-{b}" != target_score for a, b in score_mentions)
+
+    script_norm = _norm_entity(raw)
+    home_key = _norm_entity(re.sub(r"\b(fc|cf|afc|sc)\b", "", home_label, flags=re.IGNORECASE)).strip()
+    away_key = _norm_entity(re.sub(r"\b(fc|cf|afc|sc)\b", "", away_label, flags=re.IGNORECASE)).strip()
+
+    contradicts_outcome = False
+    if hg > ag:
+        if re.search(r"\b(?:draw|stalemate|level|share the points|share the spoils|all square)\b", script_norm):
+            contradicts_outcome = True
+        elif away_key and re.search(
+            rf"\b{re.escape(away_key)}\b[^.\n]{{0,35}}\b(?:win|wins|victory|triumph|edge|beat)\b",
+            script_norm,
+        ):
+            contradicts_outcome = True
+    elif ag > hg:
+        if re.search(r"\b(?:draw|stalemate|level|share the points|share the spoils|all square)\b", script_norm):
+            contradicts_outcome = True
+        elif home_key and re.search(
+            rf"\b{re.escape(home_key)}\b[^.\n]{{0,35}}\b(?:win|wins|victory|triumph|edge|beat)\b",
+            script_norm,
+        ):
+            contradicts_outcome = True
+    else:
+        if re.search(r"\b(?:win|wins|victory|triumph|edge out|beats)\b", script_norm):
+            contradicts_outcome = True
+
+    if not raw or has_wrong_score or contradicts_outcome:
+        if hg > ag:
+            return f"{home_label} control key phases and edge out {away_label} {target_score} (xG {home_xg:.2f}-{away_xg:.2f})."
+        if ag > hg:
+            return f"{away_label} capitalize on key transitions to defeat {home_label} {target_score} (xG {home_xg:.2f}-{away_xg:.2f})."
+        return f"{home_label} and {away_label} cancel each other out in a {target_score} draw (xG {home_xg:.2f}-{away_xg:.2f})."
+    return raw
+
+
 def _reconcile_match_forecast(
     forecast: UnifiedMatchForecast,
     team_a: str | None,
@@ -396,13 +489,6 @@ def _reconcile_match_forecast(
     hp = max(0.0, float(forecast.win_probabilities.home_pct))
     dp = max(0.0, float(forecast.win_probabilities.draw_pct))
     ap = max(0.0, float(forecast.win_probabilities.away_pct))
-    total = hp + dp + ap
-    if total <= 0:
-        hp, dp, ap = 40.0, 28.0, 32.0
-    else:
-        hp = round(hp * 100.0 / total, 1)
-        dp = round(dp * 100.0 / total, 1)
-        ap = round(100.0 - hp - dp, 1)
 
     home_xg = round(min(4.2, max(0.3, float(forecast.expected_goals.home_xg))), 2)
     away_xg = round(min(4.2, max(0.3, float(forecast.expected_goals.away_xg))), 2)
@@ -415,22 +501,63 @@ def _reconcile_match_forecast(
     home_label = team_a or forecast.match.split(" vs ")[0].strip()
     away_label = team_b or (forecast.match.split(" vs ")[1].strip() if " vs " in forecast.match else "Away")
 
+    # If the model reversed `match` relative to the requested (team_a, team_b) orientation,
+    # un-swap its home/away numbers before reconciling.
+    if team_a and team_b and " vs " in forecast.match:
+        m_parts = [p.strip() for p in forecast.match.split(" vs ", 1)]
+        m_home_norm = _norm_entity(m_parts[0])
+        m_away_norm = _norm_entity(m_parts[1])
+        ta_norm = _norm_entity(team_a)
+        tb_norm = _norm_entity(team_b)
+        if (
+            m_home_norm
+            and m_away_norm
+            and _name_overlaps(m_home_norm, tb_norm)
+            and _name_overlaps(m_away_norm, ta_norm)
+            and not _name_overlaps(m_home_norm, ta_norm)
+        ):
+            hp, ap = ap, hp
+            home_xg, away_xg = away_xg, home_xg
+            hg, ag = ag, hg
+
+    total = hp + dp + ap
+    if total <= 0:
+        hp, dp, ap = 40.0, 28.0, 32.0
+    else:
+        hp = round(hp * 100.0 / total, 1)
+        dp = round(dp * 100.0 / total, 1)
+        ap = round(100.0 - hp - dp, 1)
+        probs = [hp, dp, ap]
+        for idx in range(3):
+            if probs[idx] <= 0.0:
+                diff = round(1.0 - probs[idx], 1)
+                probs[idx] = 1.0
+                max_idx = max(range(3), key=lambda k: probs[k] if k != idx else -1.0)
+                probs[max_idx] = round(probs[max_idx] - diff, 1)
+        hp, dp, ap = probs
+
     # Detect swapped Home/Away probabilities when predicted_winner or strong xG+scoreline agree on the other team
     pw_norm = _norm_entity(forecast.predicted_winner)
     hl_norm = _norm_entity(home_label)
     al_norm = _norm_entity(away_label)
     if pw_norm and al_norm and _name_overlaps(pw_norm, al_norm) and not _name_overlaps(pw_norm, hl_norm) and hp > ap:
         hp, ap = ap, hp
+    elif pw_norm and hl_norm and _name_overlaps(pw_norm, hl_norm) and not _name_overlaps(pw_norm, al_norm) and ap > hp:
+        hp, ap = ap, hp
     elif (away_xg - home_xg >= 0.8 and ag >= hg) and not (pw_norm and hl_norm and _name_overlaps(pw_norm, hl_norm)) and hp > ap:
         hp, ap = ap, hp
+    elif (home_xg - away_xg >= 0.8 and hg >= ag) and not (pw_norm and al_norm and _name_overlaps(pw_norm, al_norm)) and ap > hp:
+        hp, ap = ap, hp
 
-    # Determine canonical direction from win_probabilities (falling back to xG/scoreline if tied)
-    if hp > ap and hp >= dp:
+    # Determine canonical direction from win_probabilities (breaking ties deterministically)
+    if dp > hp and dp > ap:
+        outcome = "draw"
+    elif hp > ap and hp >= dp:
         outcome = "home"
     elif ap > hp and ap >= dp:
         outcome = "away"
-    elif dp > hp and dp > ap:
-        outcome = "draw"
+    elif hp == ap and hp > dp:
+        outcome = "home" if home_xg >= away_xg else "away"
     elif abs(home_xg - away_xg) >= 0.25:
         outcome = "home" if home_xg > away_xg else "away"
     else:
@@ -492,20 +619,101 @@ def _reconcile_match_forecast(
     home_key = _norm_entity(re.sub(r"\b(fc|cf|afc|sc)\b", "", home_label, flags=re.IGNORECASE)).strip()
     away_key = _norm_entity(re.sub(r"\b(fc|cf|afc|sc)\b", "", away_label, flags=re.IGNORECASE)).strip()
     club_sentences: list[str] = []
+    home_ev_sents: list[str] = []
+    away_ev_sents: list[str] = []
     if ev_is_live:
         club_keys = [ck for ck in (home_key, away_key) if len(ck) >= 3]
         for seg in re.split(r"(?<=[\.\!\?])\s+|\n+", combined_evidence):
             seg_norm = _norm_entity(seg)
             if club_keys and any(ck in seg_norm for ck in club_keys):
                 club_sentences.append(seg_norm)
+            if home_key and len(home_key) >= 3 and home_key in seg_norm:
+                home_ev_sents.append(seg_norm)
+            if away_key and len(away_key) >= 3 and away_key in seg_norm:
+                away_ev_sents.append(seg_norm)
+    home_ev = " ".join(home_ev_sents)
+    away_ev = " ".join(away_ev_sents)
     scoped_ev = " ".join(club_sentences) if club_sentences else ev_norm
     legacy_non_europe = {"messi", "suarez", "neymar", "iniesta", "xavi", "busquets", "alba", "pique"}
     ev_names = extract_evidence_player_names(combined_evidence) if ev_is_live else []
+    canonical_notes: list[str] = []
+    for note in forecast.injury_and_availability_notes:
+        updated_note = note
+        note_names = extract_evidence_player_names(note)
+        if ev_names:
+            for m_name in note_names:
+                canon_note_name = resolve_player_name(m_name, ev_names, evidence=combined_evidence)
+                if canon_note_name is not None and canon_note_name != m_name:
+                    updated_note = updated_note.replace(m_name, canon_note_name)
+            first_tok = updated_note.split()[0].strip(".,;:-()") if updated_note.split() else ""
+            if first_tok and len(first_tok) >= 3:
+                canon_first = resolve_player_name(first_tok, ev_names, evidence=combined_evidence)
+                if canon_first is not None and canon_first != first_tok:
+                    updated_note = re.sub(rf"\b{re.escape(first_tok)}\b", canon_first, updated_note, count=1)
+        if ev_is_live and note_names:
+            # Drop invented absences whose named player never appears in the live evidence
+            grounded_note = any(
+                (
+                    _norm_entity(nn).split()[-1] in ev_norm
+                    if _norm_entity(nn).split()
+                    else False
+                )
+                for nn in note_names
+                if len(_norm_entity(nn).split()[-1]) >= 3
+            )
+            if not grounded_note:
+                continue
+        if ev_is_live:
+            note_norm = _norm_entity(updated_note)
+            # Detect opponent misattribution: e.g. "Real Zaragoza has a suspended player, Bardghji"
+            # when Bardghji only appears in Barcelona's evidence sentences and never in Zaragoza's.
+            mentions_home = bool(home_key and len(home_key) >= 3 and re.search(rf"\b{re.escape(home_key)}\b", note_norm))
+            mentions_away = bool(away_key and len(away_key) >= 3 and re.search(rf"\b{re.escape(away_key)}\b", note_norm))
+            if (mentions_away and not mentions_home) or (mentions_home and not mentions_away):
+                # Extract candidate player surnames from note (both multi-word names and single capitalized tokens)
+                cand_surnames = [
+                    _norm_entity(nn).split()[-1]
+                    for nn in note_names
+                    if _norm_entity(nn).split() and len(_norm_entity(nn).split()[-1]) >= 4
+                ]
+                for tok in re.findall(r"\b([A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ]{3,})\b", updated_note):
+                    tn = _norm_entity(tok)
+                    if tn and tn not in {home_key, away_key, "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "real", "club"}:
+                        if tn not in cand_surnames:
+                            cand_surnames.append(tn)
+                if cand_surnames:
+                    misattributed = False
+                    for sn in cand_surnames:
+                        in_home = bool(re.search(rf"\b{re.escape(sn)}\b", home_ev))
+                        in_away = bool(re.search(rf"\b{re.escape(sn)}\b", away_ev))
+                        if mentions_away and not mentions_home and in_home and not in_away:
+                            misattributed = True
+                            break
+                        if mentions_home and not mentions_away and in_away and not in_home:
+                            misattributed = True
+                            break
+                    if misattributed:
+                        continue
+        canonical_notes.append(updated_note)
+
     filtered_scorers: list[str] = []
+    seen_scorers: set[str] = set()
     for raw_sc in forecast.likely_goalscorers:
-        sc = canonicalize_player_name(raw_sc, ev_names) if ev_names else raw_sc
+        if ev_is_live and ev_names:
+            ev_cands = list(ev_names)
+            if len(raw_sc.split()) == 1:
+                mono_norm = _norm_entity(raw_sc)
+                if mono_norm:
+                    m_mono = re.search(rf"\b({re.escape(raw_sc.strip())})\b", combined_evidence, re.IGNORECASE)
+                    if m_mono and re.search(rf"\b{re.escape(mono_norm)}\b", scoped_ev):
+                        ev_cands.append(m_mono.group(1))
+            sc = resolve_player_name(raw_sc, ev_cands, evidence=combined_evidence)
+            if sc is None:
+                continue
+        else:
+            sc = raw_sc
         sc_norm = _norm_entity(sc)
-        if not sc_norm or sc_norm in {"player 1", "player 2", "scorer 1", "scorer 2", "active scorer name"}:
+        if not sc_norm or sc_norm in seen_scorers or sc_norm in {"player 1", "player 2", "scorer 1", "scorer 2", "active scorer name"}:
             continue
         if sc_norm in _RETIRED_LEGENDS or sc_norm in _MANAGERS_OR_NONPLAYERS:
             continue
@@ -524,11 +732,22 @@ def _reconcile_match_forecast(
                 continue
             if len(surname) >= 3 and surname not in scoped_ev:
                 continue
+        seen_scorers.add(sc_norm)
         filtered_scorers.append(sc)
 
     conf = float(forecast.confidence or 0.0)
     if conf <= 0.0:
         conf = round(min(0.92, max(0.55, max(hp, dp, ap) / 100.0)), 2)
+
+    reconciled_script = _reconcile_match_script(
+        forecast.match_script_summary,
+        home_label,
+        away_label,
+        hg,
+        ag,
+        home_xg,
+        away_xg,
+    )
 
     return forecast.model_copy(
         update={
@@ -538,6 +757,8 @@ def _reconcile_match_forecast(
             "predicted_scoreline": f"{hg}-{ag}",
             "expected_goals": ExpectedGoalsBreakdown(home_xg=home_xg, away_xg=away_xg),
             "likely_goalscorers": filtered_scorers,
+            "injury_and_availability_notes": canonical_notes,
+            "match_script_summary": reconciled_script,
             "confidence": conf,
         }
     )
@@ -602,25 +823,25 @@ def _compact_schema_spec(workflow: WorkflowName) -> str:
         ),
         "predict_player_replacement": (
             '{"workflow":"predict_player_replacement","departing_player":"Name",'
-            '"departing_player_position":"e.g. Defensive Midfielder (CDM) or Winger (LW/RW)","club":"Club Name",'
+            '"departing_player_position":"GK|RB|CB|LB|CDM|CM|CAM|RW|ST|LW","club":"Club Name",'
             '"target_profile_metrics":["metric1","metric2"],'
             '"recommended_replacements":[{"name":"External Player","current_club":"Real Current Club",'
-            '"position":"CDM/CM/LW/RW/ST/CB/LB/RB","fit_score":8.5,"stats_comparison":"string","playstyle_and_off_ball_fit":"string"}],'
+            '"position":"GK|RB|CB|LB|CDM|CM|CAM|RW|ST|LW","fit_score":8.5,"stats_comparison":"string","playstyle_and_off_ball_fit":"string"}],'
             '"tactical_rationale":"string","live_sources":["https://..."]}'
         ),
         "suggest_signing": (
-            '{"workflow":"suggest_signing","club":"Club Name","position_needed":"Pos",'
+            '{"workflow":"suggest_signing","club":"Club Name","position_needed":"GK|RB|CB|LB|CDM|CM|CAM|RW|ST|LW",'
             '"squad_tactical_gap":"string",'
             '"recommended_signings":[{"player":"External Player","current_club":"Real Current Club",'
-            '"position":"Pos","fit_score":8.5,"key_metrics_summary":"concise <=15 words",'
+            '"position":"GK|RB|CB|LB|CDM|CM|CAM|RW|ST|LW","fit_score":8.5,"key_metrics_summary":"concise <=15 words",'
             '"playstyle_fit":"concise <=15 words","risk_factors":["Adaptation to league pace"]}],'
             '"live_sources":["https://..."]}'
         ),
         "suggest_lineup": (
             '{"workflow":"suggest_lineup","team":"Team Name","opponent":"Opponent",'
             '"formation":"4-2-3-1 or club tactical formation",'
-            '"starting_xi":[{"position":"GK|LB|CB|RB|CDM|CM|CAM|LW|RW|ST","player":"Unique Fit Squad Player","tactical_role":"string"}],'
-            '"unavailable_or_injured":["Injured/Suspended Player (status)"],'
+            '"starting_xi":[{"position":"GK|RB|CB|LB|CDM|CM|CAM|RW|ST|LW","player":"Unique Fit Squad Player","tactical_role":"string"}],'
+            '"unavailable_or_injured":["Player Name"],'
             '"tactical_instructions":["string"],"opponent_weaknesses_targeted":["string"],'
             '"live_sources":["https://..."]}'
         ),
@@ -678,13 +899,7 @@ def _condense_article_text(
 
 def _is_placeholder_club(club_name: str) -> bool:
     """Return True when current_club is empty or a placeholder rather than a real club."""
-    nc = _norm_entity(club_name)
-    return (
-        not nc
-        or nc in {"unknown", "tbd", "other", "n a", "na", "none", "free agent"}
-        or "other club" in nc
-        or "not club above" in nc
-    )
+    return is_placeholder_club(club_name)
 
 
 _NON_PLAYER_POS_WORDS = {
@@ -1147,7 +1362,24 @@ def _collect_unavailable_with_notes(
         core_raw = re.sub(r"\(.*?\)", "", raw).strip(" .,;:-")
         if not core_raw:
             continue
-        canon_core = canonicalize_player_name(core_raw, known_names) if known_names else core_raw
+        if known_names:
+            canon_core = resolve_player_name(core_raw, known_names, evidence=evidence_text)
+            if canon_core is None and len(core_raw.split()) == 1 and len(_norm_entity(core_raw)) >= 4:
+                s_norm = _norm_entity(core_raw)
+                matches = [
+                    k
+                    for k in known_names
+                    if _norm_entity(k).split() and _norm_entity(k).split()[-1] == s_norm
+                ]
+                unique_norms = {_norm_entity(m): m for m in matches}
+                if len(unique_norms) == 1:
+                    canon_core = next(iter(unique_norms.values()))
+            if canon_core is None:
+                if evidence_text.strip() or (pool or {}).get("inj"):
+                    continue
+                canon_core = core_raw
+        else:
+            canon_core = core_raw
         core_norm = _norm_entity(canon_core)
         if not core_norm:
             continue
@@ -1263,10 +1495,11 @@ def _build_role_profiles(
 _NAME_TOKEN_RE = re.compile(r"[A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’\-]*")
 _WIKI_CLUB_RE = re.compile(
     r"who\s+plays\s+as\s+[^\.]{3,70}?\s+for\s+"
-    r"(?:(?:English|Spanish|French|German|Italian|Portuguese|Dutch|Belgian|Scottish|Turkish|"
-    r"Premier League|La Liga|Ligue 1|Bundesliga|Serie A|Primeira Liga|Scottish Premiership|"
-    r"EFL Championship|Major League Soccer|Saudi Pro League)\s+)?"
-    r"(?:club\s+)?([A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-&\.]{2,35}?)"
+    r"(?:(?:[A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-]{1,30}?\s+)?club\s+|"
+    r"(?:English|Spanish|French|German|Italian|Portuguese|Dutch|Belgian|Scottish|Turkish|"
+    r"Premier League|La Liga|Ligue 1|Bundesliga|Serie A|Süper Lig|Eredivisie|Primeira Liga|"
+    r"Scottish Premiership|EFL Championship|Major League Soccer|Saudi Pro League)\s+)?"
+    r"([A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-&\.]{2,35}?)"
     r"(?:\s+and\s+the\b|\.|,)"
 )
 # Multi-word Capitalised sequences used to harvest candidate names out of evidence prose.
@@ -1292,6 +1525,8 @@ def _looks_like_player_name(raw: str) -> bool:
         return False
     toks = cand.split()
     if not 1 <= len(toks) <= 4:
+        return False
+    if any(t.lower().endswith(("'s", "’s")) for t in toks):
         return False
     norm = _norm_entity(cand)
     if not norm or norm in _NON_PLAYER_POS_WORDS or norm in _RETIRED_LEGENDS or norm in _MANAGERS_OR_NONPLAYERS:
@@ -1556,10 +1791,13 @@ def _clean_raw_json(
 
             club = str(obj.get("club", ""))
             ev_player_names = extract_evidence_player_names(absence_evidence) if absence_evidence else []
+            ev_is_live = bool(absence_evidence) and "example com" not in _norm_entity(absence_evidence)
             if workflow == "predict_player_replacement" and isinstance(obj.get("recommended_replacements"), list):
-                if ev_player_names and obj.get("departing_player"):
-                    canon_dep = canonicalize_player_name(str(obj["departing_player"]), ev_player_names)
-                    if canon_dep != obj["departing_player"]:
+                if ev_is_live and ev_player_names and obj.get("departing_player"):
+                    canon_dep = resolve_player_name(
+                        str(obj["departing_player"]), ev_player_names, evidence=absence_evidence
+                    )
+                    if canon_dep is not None and canon_dep != obj["departing_player"]:
                         obj["departing_player"] = canon_dep
                         obj_modified = True
                 dep = _norm_entity(str(obj.get("departing_player", "")))
@@ -1575,8 +1813,13 @@ def _clean_raw_json(
                     if "current_club" not in c and "club" in c:
                         c["current_club"] = c.pop("club")
                         obj_modified = True
-                    if ev_player_names and c.get("name"):
-                        canon_c = canonicalize_player_name(str(c["name"]), ev_player_names)
+                    if ev_is_live and ev_player_names and c.get("name"):
+                        canon_c = resolve_player_name(
+                            str(c["name"]), ev_player_names, evidence=absence_evidence
+                        )
+                        if canon_c is None:
+                            obj_modified = True
+                            continue
                         if canon_c != c["name"]:
                             c["name"] = canon_c
                             obj_modified = True
@@ -1616,8 +1859,13 @@ def _clean_raw_json(
                     if isinstance(s.get("risk_factors"), str):
                         s["risk_factors"] = [p.strip(" -•") for p in re.split(r"[;\n]+", s["risk_factors"]) if p.strip(" -•")]
                         obj_modified = True
-                    if ev_player_names and s.get("player"):
-                        canon_s = canonicalize_player_name(str(s["player"]), ev_player_names)
+                    if ev_is_live and ev_player_names and s.get("player"):
+                        canon_s = resolve_player_name(
+                            str(s["player"]), ev_player_names, evidence=absence_evidence
+                        )
+                        if canon_s is None:
+                            obj_modified = True
+                            continue
                         if canon_s != s["player"]:
                             s["player"] = canon_s
                             obj_modified = True
@@ -1642,12 +1890,13 @@ def _clean_raw_json(
                     obj_modified = True
             elif workflow == "suggest_lineup" and isinstance(obj.get("starting_xi"), list):
                 fit_pool = grounded_fit_pool or {}
+                gk_pool = fit_pool.get("gk", []) or []
                 known_squad_names = [
                     str(n).strip()
                     for k in ("gk", "def", "mid", "att", "inj")
                     for n in fit_pool.get(k, []) or []
                     if str(n).strip()
-                ] + ev_player_names
+                ] + (ev_player_names if ev_is_live else [])
                 for sl in obj["starting_xi"]:
                     if not isinstance(sl, dict):
                         continue
@@ -1658,8 +1907,15 @@ def _clean_raw_json(
                         sl["player"] = sl.pop("name")
                         obj_modified = True
                     if known_squad_names and sl.get("player"):
-                        canon_p = canonicalize_player_name(str(sl["player"]), known_squad_names)
-                        if canon_p != sl["player"]:
+                        grp_sl = _pos_group(str(sl.get("position") or "")) or "mid"
+                        canon_p = resolve_player_name(
+                            str(sl["player"]), known_squad_names, evidence=absence_evidence
+                        )
+                        if canon_p is None:
+                            if not (grp_sl == "gk" and not gk_pool):
+                                sl["player"] = ""
+                                obj_modified = True
+                        elif canon_p != sl["player"]:
                             sl["player"] = canon_p
                             obj_modified = True
                     if "tactical_role" not in sl or not str(sl.get("tactical_role") or "").strip():
@@ -1673,14 +1929,14 @@ def _clean_raw_json(
                         obj_modified = True
 
                 opp_list = [str(o).strip() for o in fit_pool.get("opp", []) or [] if str(o).strip()]
-                unavail_clean, unavail_notes = _collect_unavailable_with_notes(
+                unavail_clean, _unavail_notes = _collect_unavailable_with_notes(
                     absence_evidence,
                     fit_pool,
                     obj.get("unavailable_or_injured") or [],
                     opp_list,
                 )
-                if unavail_notes[:12] != list(obj.get("unavailable_or_injured") or []):
-                    obj["unavailable_or_injured"] = unavail_notes[:12]
+                if unavail_clean != list(obj.get("unavailable_or_injured") or []):
+                    obj["unavailable_or_injured"] = unavail_clean
                     obj_modified = True
 
                 unavail_norms = [_norm_entity(u) for u in unavail_clean if _norm_entity(u)]
@@ -1747,6 +2003,21 @@ def _clean_raw_json(
                         subpos=sp_map,
                     )
                     if assembled:
+                        if known_squad_names:
+                            resolved_assembled = []
+                            for asl in assembled:
+                                grp_a = _pos_group(str(asl.get("position") or "")) or "mid"
+                                canon_a = resolve_player_name(
+                                    str(asl.get("player") or ""),
+                                    known_squad_names,
+                                    evidence=absence_evidence,
+                                )
+                                if canon_a is not None:
+                                    asl["player"] = canon_a
+                                    resolved_assembled.append(asl)
+                                elif grp_a == "gk" and not gk_pool:
+                                    resolved_assembled.append(asl)
+                            assembled = resolved_assembled
                         obj["starting_xi"] = assembled
                         obj["formation"] = form_used
                         obj_modified = True
@@ -1762,6 +2033,24 @@ def _clean_raw_json(
                                 if d not in existing_inst and len(existing_inst) < 6:
                                     existing_inst.append(d)
                             obj["tactical_instructions"] = existing_inst
+                    elif known_squad_names:
+                        filtered_xi = [
+                            sl
+                            for sl in obj["starting_xi"]
+                            if isinstance(sl, dict) and str(sl.get("player") or "").strip()
+                        ]
+                        if len(filtered_xi) != len(obj["starting_xi"]):
+                            obj["starting_xi"] = filtered_xi
+                            obj_modified = True
+                elif known_squad_names:
+                    filtered_xi = [
+                        sl
+                        for sl in obj["starting_xi"]
+                        if isinstance(sl, dict) and str(sl.get("player") or "").strip()
+                    ]
+                    if len(filtered_xi) != len(obj["starting_xi"]):
+                        obj["starting_xi"] = filtered_xi
+                        obj_modified = True
                 if not obj.get("tactical_instructions"):
                     obj["tactical_instructions"] = [
                         "Maintain compact defensive lines and press trigger zones",
@@ -2030,22 +2319,11 @@ class WorkflowOrchestrator:
         if pinned_squad is not None:
             chosen_pages.append(pinned_squad)
         for r in valid_pages:
-            if r is not pinned_squad and len(chosen_pages) < 4:
+            if r is not pinned_squad:
                 chosen_pages.append(r)
 
         for res in chosen_pages:
-            is_squad = res is pinned_squad
-            url_str = str(res["url"])
-            is_injury_page = "injur" in url_str.lower() or "suspension" in url_str.lower()
-            if is_squad:
-                excerpt = str(res["content"])[:2400]
-            else:
-                excerpt = _condense_article_text(
-                    str(res["content"]),
-                    max_chars=1650 if is_injury_page else 950,
-                    team_hint=team_hint,
-                    opp_hint=opp_hint,
-                )
+            excerpt = str(res["content"])
             fetched_excerpts.append(f"- Source {res['url']}: {excerpt}")
 
         full_text = "\n".join(fetched_excerpts)
@@ -2299,6 +2577,25 @@ class WorkflowOrchestrator:
                     w in role_text for w in ("back", "defender")
                 ):
                     return f"'{name}' primarily plays '{role_text}' in live sources, NOT '{dep_pos}'.", None
+            elif dep_grp == "att":
+                dep_norm = _norm_entity(dep_pos)
+                wants_st = bool(
+                    re.search(
+                        r"\b(?:striker|centre forward|center forward|centreforward|centerforward|st|cf)\b",
+                        dep_norm,
+                    )
+                )
+                wants_wg = bool(re.search(r"\b(?:winger|wing|wide|lw|rw)\b", dep_norm))
+                is_wg = "winger" in role_text and not any(
+                    k in role_text for k in ("striker", "centre forward", "center forward")
+                )
+                is_st = any(
+                    k in role_text for k in ("striker", "centre forward", "center forward")
+                ) and "winger" not in role_text
+                if wants_st and not wants_wg and is_wg:
+                    return f"'{name}' primarily plays '{role_text}' (winger) in live sources, NOT '{dep_pos}'.", None
+                if wants_wg and not wants_st and is_st:
+                    return f"'{name}' primarily plays '{role_text}' (striker) in live sources, NOT '{dep_pos}'.", None
 
             # Detect CURRENT club ONLY from Transfermarkt "Current club:" OR Wikipedia "plays as ... for [League club] <Club>" (never prior "from <OldClub> since")
             raw_clean_space = re.sub(r"\s+", " ", blobs)
@@ -2479,6 +2776,8 @@ class WorkflowOrchestrator:
 
         accepted: list[dict[str, str]] = []
 
+        ev_names = extract_evidence_player_names(evidence_text) if evidence_text else []
+
         async def _try(nm: str, claimed: str) -> dict[str, str] | None:
             prof = await self._wiki_player_profile(nm)
             if not prof:
@@ -2486,18 +2785,25 @@ class WorkflowOrchestrator:
             role, wclub = prof
             if not role or not _fallback_role_matches(dep_pos, role):
                 return None
-            final_club = wclub or claimed
+            # Every candidate (including seeded fallbacks) must have its current club
+            # confirmed live — never trust a hardcoded seed club without live verification.
+            final_club = wclub
             if not final_club or _is_placeholder_club(final_club):
                 return None
             if club_label and _clubs_match(final_club, club_label):
                 return None
-            return {"name": nm, "club": final_club, "role": role}
+            canon_nm = nm
+            if ev_names:
+                resolved = resolve_player_name(nm, ev_names, evidence=evidence_text)
+                if resolved:
+                    canon_nm = resolved
+            return {"name": canon_nm, "club": final_club, "role": role}
 
         # Only worth spending lookups on the leading candidates: the model's already
         # verified names, then names literally present in the live evidence, then the
         # curated top-up shortlist for the role.
         cursor = 0
-        ordered = ordered[:16]
+        ordered = ordered[:24]
         while cursor < len(ordered) and len(accepted) < limit:
             batch = ordered[cursor : cursor + 4]
             cursor += 4
@@ -2541,23 +2847,31 @@ class WorkflowOrchestrator:
         def _item_club(item: Any) -> str:
             return str(getattr(item, "current_club", "") or "")
 
-        def _clean(items: list[Any]) -> list[Any]:
+        def _item_pos(item: Any) -> str:
+            return str(getattr(item, "position", "") or "")
+
+        def _clean(items: list[Any], required_pos: str = "") -> list[Any]:
             kept: list[Any] = []
             seen: set[str] = set()
             for it in items:
                 nk = _norm_entity(_item_name(it))
                 if not nk or nk in seen or nk in banned_candidates:
                     continue
+                if nk in _RETIRED_LEGENDS or nk in _MANAGERS_OR_NONPLAYERS:
+                    continue
                 if departing and nk == _norm_entity(departing):
                     continue
                 club = _item_club(it)
+                if _is_placeholder_club(club):
+                    continue
                 if target_club and club and _clubs_match(club, target_club):
+                    continue
+                ipos = _item_pos(it)
+                if required_pos and ipos and not _positions_compatible(required_pos, ipos):
                     continue
                 seen.add(nk)
                 kept.append(it)
             return kept
-
-        pool = _clean(verified_pool)
 
         dep_pos = ""
         if isinstance(last_valid_template, PlayerReplacementOutput):
@@ -2585,12 +2899,24 @@ class WorkflowOrchestrator:
                 if kw in low_q:
                     dep_pos = role
                     break
-        if (not dep_pos or not _pos_group(dep_pos)) and parsed_sign and parsed_sign[1]:
+        if (
+            parsed_sign
+            and parsed_sign[1]
+            and (
+                not dep_pos
+                or not _pos_group(dep_pos)
+                or _norm_entity(dep_pos) in {"fw", "fwd", "forward", "attacker", "mid", "midfielder", "def", "defender"}
+            )
+        ):
             dep_pos = parsed_sign[1]
         if (not dep_pos or not _pos_group(dep_pos)) and departing:
             prof = await self._wiki_player_profile(departing)
             if prof and prof[0]:
                 dep_pos = prof[0]
+        if (not dep_pos or not _pos_group(dep_pos)) and workflow == "suggest_signing":
+            dep_pos = "midfielder"
+
+        pool = _clean(verified_pool, required_pos=dep_pos)
 
         if len(pool) < 2 and self.web_search_enabled and "example com" not in _norm_entity(combined_evidence):
             extra = await self._deterministic_external_candidates(
@@ -2615,8 +2941,8 @@ class WorkflowOrchestrator:
                             current_club=cand["club"],
                             position=cand["role"] or dep_pos or "Same Role",
                             fit_score=7.0,
-                            stats_comparison="Live-verified external profile; direct head-to-head stats unavailable.",
-                            playstyle_and_off_ball_fit="Plays the requested position group with a comparable build-up and pressing role.",
+                            stats_comparison="",
+                            playstyle_and_off_ball_fit="",
                         )
                     )
                 else:
@@ -2626,9 +2952,9 @@ class WorkflowOrchestrator:
                             current_club=cand["club"],
                             position=cand["role"] or dep_pos or "Squad role",
                             fit_score=7.0,
-                            key_metrics_summary="Current club and primary position confirmed from a live Wikipedia profile.",
-                            playstyle_fit="Fits the requested position group; role verified against live sources.",
-                            risk_factors=["Adaptation risk", "Transfer fee and contract situation unverified"],
+                            key_metrics_summary="",
+                            playstyle_fit="",
+                            risk_factors=[],
                         )
                     )
 
@@ -2677,7 +3003,20 @@ class WorkflowOrchestrator:
             else (parsed_sign[0] if parsed_sign else (target_club or "the club"))
         )
         if isinstance(last_valid_template, SigningSuggestionOutput):
-            return last_valid_template.model_copy(update={"recommended_signings": top}).model_dump_json()
+            gap = last_valid_template.squad_tactical_gap
+            gap_norm = _norm_entity(gap)
+            if any(
+                b in gap_norm or (len(b.split()[-1]) >= 4 and b.split()[-1] in gap_norm)
+                for b in banned_candidates
+            ):
+                gap = f"Insufficient verified depth at {dep_pos or 'the requested position'}; external reinforcement required."
+            return last_valid_template.model_copy(
+                update={
+                    "position_needed": dep_pos or last_valid_template.position_needed,
+                    "recommended_signings": top,
+                    "squad_tactical_gap": gap,
+                }
+            ).model_dump_json()
         return SigningSuggestionOutput(
             club=club_name_s,
             position_needed=dep_pos or "Squad role",
@@ -2696,6 +3035,7 @@ class WorkflowOrchestrator:
         subpos_map: dict[str, str] | None = None,
         wiki_roles_map: dict[str, list[str]] | None = None,
         squad_profiles: dict[str, RoleProfile] | None = None,
+        grounded_clubs: dict[str, str] | None = None,
     ) -> list[str]:
         """Verify 11 distinct fit players, formation shape, and injury/squad grounding."""
         issues: list[str] = []
@@ -2745,6 +3085,16 @@ class WorkflowOrchestrator:
                 issues.append(
                     f"'{slot.player}' is NOT in {team_name or parsed_obj.team}'s verified fit squad pool; replace with a fit squad member."
                 )
+            elif (
+                grounded_clubs
+                and p_norm in grounded_clubs
+                and (team_name or parsed_obj.team)
+                and not _clubs_match(grounded_clubs[p_norm], team_name or parsed_obj.team)
+            ):
+                issues.append(
+                    f"'{slot.player}' currently plays for {grounded_clubs[p_norm]}, NOT {team_name or parsed_obj.team}; "
+                    f"replace with an active {team_name or parsed_obj.team} player."
+                )
             elif p_norm in profiles:
                 slot_lbl = canonical_label(slot.position)
                 prof = profiles[p_norm]
@@ -2775,13 +3125,17 @@ class WorkflowOrchestrator:
         # Verify players appear in live evidence (catches invented hybrids or 1-char-off misspellings)
         ungrounded: list[str] = []
         legacy_wrong_club = {"messi", "suarez", "varane", "neymar", "busquets", "alba", "pique", "thiago", "alcantara", "felix"}
-        common_surnames = {"torres", "garcia", "martinez", "lopez", "silva", "fernandez", "rodriguez", "perez", "gonzalez", "sanchez"}
+        ev_candidates = extract_evidence_player_names(evidence_text)
         for slot in parsed_obj.starting_xi:
             p_norm = _norm_entity(slot.player)
             tokens = [t for t in p_norm.split() if len(t) >= 3]
-            surname = tokens[-1] if tokens else ""
+            resolved = (
+                resolve_player_name(slot.player, ev_candidates, evidence=evidence_text)
+                if ev_candidates
+                else None
+            )
             is_grounded = bool(p_norm and p_norm in low_ev) or (
-                len(surname) >= 5 and surname not in common_surnames and surname in low_ev
+                resolved is not None and _norm_entity(resolved) == p_norm
             )
             if tokens and not is_grounded:
                 if any(t in legacy_wrong_club for t in tokens):
@@ -2860,7 +3214,7 @@ class WorkflowOrchestrator:
                                         "Reply with ONLY the opponent club name (1-3 words), or UNKNOWN."
                                     ),
                                 },
-                                {"role": "user", "content": "\n".join(sched_notes)[:2600]},
+                                {"role": "user", "content": "\n".join(sched_notes)},
                             ],
                             "temperature": 0.0,
                             "max_tokens": 20,
@@ -2964,10 +3318,9 @@ class WorkflowOrchestrator:
                 fresh_items = [r for r in pool_items if not any(om in str(r.get("url", "")).lower() for om in old_months)]
                 if fresh_items:
                     pool_items = fresh_items
-            chosen_items = pool_items[:2]
-            for r in chosen_items:
-                title = str(r.get("title", ""))[:95]
-                snip = str(r.get("snippet", ""))[:175]
+            for r in pool_items:
+                title = str(r.get("title", ""))
+                snip = str(r.get("snippet", ""))
                 url = str(r.get("url", ""))
                 snippets.append(f"- {title}: {snip} ({url})")
             if snippets:
@@ -3014,6 +3367,7 @@ class WorkflowOrchestrator:
         grounded_fit_pool: dict[str, list[str]] = {"gk": [], "def": [], "mid": [], "att": [], "opp": []}
         grounded_subpos: dict[str, str] = {}
         grounded_wiki_roles: dict[str, list[str]] = {}
+        grounded_clubs: dict[str, str] = {}
         squad_profiles: dict[str, RoleProfile] = {}
         if (
             workflow == "suggest_lineup"
@@ -3217,6 +3571,21 @@ class WorkflowOrchestrator:
                                         break
                             if sum(len(v) for v in structured_pool.values()) >= 11:
                                 break
+                    except Exception:
+                        pass
+
+                if sum(len(v) for v in structured_pool.values()) < 11 and team_label and "PYTEST_CURRENT_TEST" not in os.environ:
+                    try:
+                        wiki_sq = await asyncio.wait_for(
+                            asyncio.to_thread(fetch_wikipedia_club_squad, team_label),
+                            timeout=8.0,
+                        )
+                        if sum(len(v) for v in wiki_sq.values()) >= 11:
+                            for g_k in ("gk", "def", "mid", "att"):
+                                structured_pool[g_k] = [
+                                    p for p in wiki_sq.get(g_k, [])
+                                    if not any(inj and (inj in _norm_entity(p) or _norm_entity(p) in inj) for inj in injured_names)
+                                ]
                     except Exception:
                         pass
 
@@ -3432,7 +3801,7 @@ class WorkflowOrchestrator:
                     },
                     {
                         "role": "user",
-                        "content": f"EVIDENCE:\n{evidence_block[:2400]}\n\nARTICLES:\n{articles_block[:3200]}",
+                        "content": f"EVIDENCE:\n{evidence_block}\n\nARTICLES:\n{articles_block}",
                     },
                 ],
                 "temperature": 0.0,
@@ -3491,7 +3860,9 @@ class WorkflowOrchestrator:
             extra_rules = (
                 "5. Write recent_form_summary, key_tactical_factors, injury_and_availability_notes, and match_script_summary FIRST.\n"
                 "6. In `match` ('Team A vs Team B'), `home_pct` & `home_xg` ALWAYS belong to Team A (FIRST team), and `away_pct` & `away_xg` ALWAYS belong to Team B (SECOND team). "
-                "If Team B (second team) is higher in the table/stronger in your summary, set `away_pct > home_pct`, `away_xg > home_xg`, `AwayGoals > HomeGoals`, and `predicted_winner = Team B`. Sum win_probabilities to 100 and never leave zeros.\n"
+                "Do NOT copy the template's 50/25/25 probabilities or 0.75 confidence; estimate realistic probabilities from league tier, squad quality, and form. "
+                "If Team B (second team) is stronger in your summary, set `away_pct > home_pct`, `away_xg > home_xg`, `AwayGoals > HomeGoals`, and `predicted_winner = Team B`. "
+                "Sum win_probabilities to 100, never leave zeros, and ensure `match_script_summary` matches `predicted_scoreline` and `predicted_winner` exactly (never write '1-1' in prose while JSON says '0-1').\n"
             )
         elif workflow == "predict_player_replacement":
             extra_rules = (
@@ -3509,8 +3880,9 @@ class WorkflowOrchestrator:
         elif workflow == "suggest_lineup":
             extra_rules = (
                 "5. Use the club's ACTUAL tactical `formation` (from `FORMATION:` in GROUNDED ROSTER BRIEF or known manager setup — e.g. `4-2-3-1` for Hansi Flick's Barcelona unless the prompt specifies another, `3-4-2-1` when 3ATB, etc.; do NOT blindly force `4-3-3`).\n"
-                "6. `starting_xi` MUST contain EXACTLY 11 unique fit players (strictly 1 GK + 10 outfielders ordered Left->Center->Right within each tactical line using exact positions: GK, LB, CB, RB, LWB, RWB, CDM, CM, CAM, LW, RW, ST).\n"
-                "7. Strictly obey real player positions across EVERY slot (DEF only in LB/CB/RB, MID only in CDM/CM/CAM, FWD only in LW/RW/ST — NEVER put a defender in midfield or a winger at central ST ahead of the team's true/in-form #9 striker like Raphinha when form supports him). ALWAYS start the first-choice fit GK first under GK:, list all injured/suspended players in `unavailable_or_injured`, and EXCLUDE them.\n"
+                "6. Reflect the manager's recent teamsheets and match importance: factor in fixture congestion and rotation if the manager is likely to rest key starters in a lower-stakes tie vs fielding a full-strength XI in a high-stakes match, while always excluding injured/suspended players.\n"
+                "7. `starting_xi` MUST contain EXACTLY 11 unique fit players (strictly 1 GK + 10 outfielders ordered Left->Center->Right within each tactical line using exact positions: GK, LB, CB, RB, CDM, CM, CAM, LW, RW, ST).\n"
+                "8. Strictly obey real player positions across EVERY slot (DEF only in LB/CB/RB, MID only in CDM/CM/CAM, FWD only in LW/RW/ST — NEVER put a defender in midfield or a winger at central ST ahead of the team's true/in-form #9 striker like Raphinha when form supports him). ALWAYS start the first-choice fit GK first under GK:, list all injured/suspended/unavailable players (names only) in `unavailable_or_injured`, and EXCLUDE them.\n"
             )
 
         sys_msg = {
@@ -3528,14 +3900,24 @@ class WorkflowOrchestrator:
             ),
         }
         roster_section = f"GROUNDED ROSTER BRIEF:\n{grounded_roster_brief}\n\n" if grounded_roster_brief else ""
-        art_cap = 1600 if roster_section else 2300
+        ev_for_prompt = evidence_block
+        art_for_prompt = prompt_articles
+        if workflow in {"suggest_lineup", "predict_player_replacement", "suggest_signing"}:
+            # Keep 100% of roster_section (INJURED/OUT + verified squad/shortlist) and pack
+            # evidence + prioritized articles within ~3,400 input tokens
+            # so 5120-ctx local models never hit HTTP 400 blind-trimming.
+            budget = max(3500, 12500 - len(roster_section))
+            ev_budget = min(len(evidence_block), max(2500, budget // 2))
+            ev_for_prompt = evidence_block[:ev_budget]
+            art_budget = max(1500, budget - len(ev_for_prompt))
+            art_for_prompt = prompt_articles[:art_budget]
         user_msg = {
             "role": "user",
             "content": (
                 f"Query: {query}\n\n"
                 f"{roster_section}"
-                f"LIVE EVIDENCE:\n{evidence_block[:1500]}\n\n"
-                f"FETCHED ARTICLES:\n{prompt_articles[:art_cap]}"
+                f"LIVE EVIDENCE:\n{ev_for_prompt}\n\n"
+                f"FETCHED ARTICLES:\n{art_for_prompt}"
             ),
         }
         messages: list[dict[str, Any]] = [sys_msg, user_msg]
@@ -3565,17 +3947,16 @@ class WorkflowOrchestrator:
                 "model": tier.model,
                 "messages": messages,
                 "temperature": effective_temp,
-                "max_tokens": 900,
+                "max_tokens": 1000,
                 "response_format": {"type": "json_object"},
                 "chat_template_kwargs": {"enable_thinking": False},
             }
             try:
                 resp = await upstream.complete_raw(payload, tier)
             except Exception as up_exc:
-                # The local reasoning tier runs with a 2048-token window. A retry
-                # that folds in extra evidence can push prompt+max_tokens past it,
-                # and vLLM answers 400. Shrink the context once instead of
-                # surfacing a 500 from an otherwise recoverable attempt.
+                # If a retry folding in extra evidence pushes prompt+max_tokens past
+                # the 8192-token window and vLLM answers 400, shrink the context once
+                # instead of surfacing a 500 from an otherwise recoverable attempt.
                 status = getattr(getattr(up_exc, "response", None), "status_code", None)
                 if status != 400:
                     raise
@@ -3591,14 +3972,14 @@ class WorkflowOrchestrator:
                         "content": (
                             f"Query: {query}\n\n"
                             f"{roster_section}"
-                            f"LIVE EVIDENCE:\n{evidence_block[:600]}\n\n"
-                            f"FETCHED ARTICLES:\n{prompt_articles[:800]}\n\n"
+                            f"LIVE EVIDENCE:\n{evidence_block[:5000]}\n\n"
+                            f"FETCHED ARTICLES:\n{prompt_articles[:6000]}\n\n"
                             f"PREVIOUS ATTEMPT FAILED VERIFICATION: {exc_msg[:200]}\n"
                             f"Fix every issue listed above and output ONLY corrected valid JSON for `{workflow}`."
                         ),
                     },
                 ]
-                payload["max_tokens"] = 700
+                payload["max_tokens"] = 900
                 resp = await upstream.complete_raw(payload, tier)
             choice_msg = resp["choices"][0]["message"]
             # Squad pages frequently fail to parse (JS render, preview-only evidence),
@@ -3612,20 +3993,23 @@ class WorkflowOrchestrator:
                     todo = [
                         n
                         for n in dict.fromkeys(xi_names)
-                        if _norm_entity(n) and _norm_entity(n) not in grounded_subpos
+                        if _norm_entity(n)
+                        and (_norm_entity(n) not in grounded_subpos or _norm_entity(n) not in grounded_clubs)
                     ]
-                    if todo and len(grounded_subpos) < 20:
+                    if todo:
                         xi_sp_sem = asyncio.Semaphore(8)
 
-                        async def _resolve_xi_sp(pname: str) -> tuple[str, str | None, list[str]]:
+                        async def _resolve_xi_sp(pname: str) -> tuple[str, str | None, list[str], str | None]:
                             pn = _norm_entity(pname)
                             ckey = f"subpos|{pn}"
                             wkey = f"wikiroles|{pn}"
+                            clubkey = f"wikiclub|{pn}"
                             cached_sp = self._player_club_cache.get(ckey)
                             cached_wr = self._player_club_cache.get(wkey)
-                            if cached_sp and (time.monotonic() - cached_sp[0] < self.match_cache_ttl_s):
+                            cached_cl = self._player_club_cache.get(clubkey)
+                            if cached_sp and cached_cl and (time.monotonic() - cached_sp[0] < self.match_cache_ttl_s):
                                 wr = list(cached_wr[1].split(",")) if (cached_wr and cached_wr[1]) else []
-                                return pn, cached_sp[1] or None, wr
+                                return pn, cached_sp[1] or None, wr, cached_cl[1] or None
                             try:
                                 async with xi_sp_sem:
                                     ws = await asyncio.wait_for(
@@ -3634,21 +4018,26 @@ class WorkflowOrchestrator:
                                     )
                                 sp = _parse_wiki_subpos(ws) if ws else None
                                 wr = extract_wiki_roles(ws) if ws else []
+                                m_cl = _WIKI_CLUB_RE.search(re.sub(r"\s+", " ", ws)) if ws else None
+                                cl = m_cl.group(1).strip(" .,;:") if m_cl else None
                                 self._player_club_cache[ckey] = (time.monotonic(), sp or "")
                                 self._player_club_cache[wkey] = (time.monotonic(), ",".join(wr))
-                                return pn, sp, wr
+                                self._player_club_cache[clubkey] = (time.monotonic(), cl or "")
+                                return pn, sp, wr, cl
                             except Exception:
-                                return pn, None, []
+                                return pn, None, [], None
 
                         resolved_xi = await asyncio.gather(
                             *[_resolve_xi_sp(n) for n in todo[:13]]
                         )
-                        for pn, sp, wr in resolved_xi:
+                        for pn, sp, wr, cl in resolved_xi:
                             if pn and sp:
                                 grounded_subpos[pn] = sp
                             if pn and wr:
                                 grounded_wiki_roles[pn] = wr
-                        verified_xi = sum(1 for _, sp, _ in resolved_xi if sp)
+                            if pn and cl:
+                                grounded_clubs[pn] = cl
+                        verified_xi = sum(1 for _, sp, _, _ in resolved_xi if sp)
                         if not verified_xi:
                             logger.warning(
                                 "lineup XI role verification found no Wikipedia roles for %d named players",
@@ -3656,8 +4045,9 @@ class WorkflowOrchestrator:
                             )
                 except Exception:
                     pass
+            raw_msg_content = choice_msg.get("content") or ""
             last_content = _clean_raw_json(
-                choice_msg.get("content") or "",
+                raw_msg_content,
                 workflow=workflow,
                 grounded_fit_pool=grounded_fit_pool,
                 subpos_map=grounded_subpos,
@@ -3666,6 +4056,32 @@ class WorkflowOrchestrator:
                 wiki_roles_map=grounded_wiki_roles,
                 squad_profiles=squad_profiles,
             )
+            if workflow in {"predict_player_replacement", "suggest_signing"}:
+                try:
+                    raw_pre = json.loads(re.sub(r"<think>.*?</think>", "", raw_msg_content, flags=re.DOTALL).strip())
+                    k_list = "recommended_replacements" if workflow == "predict_player_replacement" else "recommended_signings"
+                    t_club_check = str(raw_pre.get("club") or (parsed_rep[1] if parsed_rep else (parsed_sign[0] if parsed_sign else "")) or "")
+                    dep_pos_check = str(raw_pre.get("departing_player_position") or raw_pre.get("position_needed") or "")
+                    dep_name_check = _norm_entity(str(raw_pre.get("departing_player") or (parsed_rep[0] if parsed_rep else "") or ""))
+                    for entry in raw_pre.get(k_list) or []:
+                        if not isinstance(entry, dict):
+                            continue
+                        nm = _norm_entity(str(entry.get("name") or entry.get("player") or ""))
+                        if not nm:
+                            continue
+                        ec = str(entry.get("current_club") or entry.get("club") or "")
+                        ep = str(entry.get("position") or "")
+                        if (
+                            (dep_name_check and nm == dep_name_check)
+                            or nm in _RETIRED_LEGENDS
+                            or nm in _MANAGERS_OR_NONPLAYERS
+                            or _is_placeholder_club(ec)
+                            or (t_club_check and ec and _clubs_match(ec, t_club_check))
+                            or (dep_pos_check and ep and not _positions_compatible(dep_pos_check, ep))
+                        ):
+                            banned_candidates.add(nm)
+                except Exception:
+                    pass
 
             # Unified match forecast handling (with seamless direct-schema fallback for stub tests)
             if workflow in {"predict_winner", "predict_scoreboard"}:
@@ -3738,7 +4154,13 @@ class WorkflowOrchestrator:
                                 ik = _norm_entity(item.name)
                                 if ik in banned_candidates or ik in seen_vp:
                                     continue
+                                if ik in _RETIRED_LEGENDS or ik in _MANAGERS_OR_NONPLAYERS:
+                                    continue
+                                if _is_placeholder_club(item.current_club):
+                                    continue
                                 if t_club and item.current_club and _clubs_match(item.current_club, t_club):
+                                    continue
+                                if parsed_obj.departing_player_position and item.position and not _positions_compatible(parsed_obj.departing_player_position, item.position):
                                     continue
                                 verified_pool.append(item)
                                 seen_vp.add(ik)
@@ -3765,12 +4187,27 @@ class WorkflowOrchestrator:
                                 ik = _norm_entity(item_s.player)
                                 if ik in banned_candidates or ik in seen_vp:
                                     continue
+                                if ik in _RETIRED_LEGENDS or ik in _MANAGERS_OR_NONPLAYERS:
+                                    continue
+                                if _is_placeholder_club(item_s.current_club):
+                                    continue
                                 if t_club and item_s.current_club and _clubs_match(item_s.current_club, t_club):
+                                    continue
+                                if parsed_obj.position_needed and item_s.position and not _positions_compatible(parsed_obj.position_needed, item_s.position):
                                     continue
                                 verified_pool.append(item_s)
                                 seen_vp.add(ik)
                             if len(verified_pool) >= 3 or (attempt >= max_attempts - 1 and len(verified_pool) >= 2):
-                                parsed_obj = parsed_obj.model_copy(update={"recommended_signings": verified_pool[:3]})
+                                gap = parsed_obj.squad_tactical_gap
+                                gap_norm = _norm_entity(gap)
+                                if any(
+                                    b in gap_norm or (len(b.split()[-1]) >= 4 and b.split()[-1] in gap_norm)
+                                    for b in banned_candidates
+                                ):
+                                    gap = f"Need a verified external {parsed_obj.position_needed} for {parsed_obj.club}."
+                                parsed_obj = parsed_obj.model_copy(
+                                    update={"recommended_signings": verified_pool[:3], "squad_tactical_gap": gap}
+                                )
                                 return parsed_obj.model_dump_json(), "orchestrator_workers_loop", tools_called, live_sources
                         last_content = parsed_obj.model_dump_json()
                     elif isinstance(parsed_obj, LineupSuggestionOutput) and self.web_search_enabled:
@@ -3784,6 +4221,7 @@ class WorkflowOrchestrator:
                             subpos_map=grounded_subpos,
                             wiki_roles_map=grounded_wiki_roles,
                             squad_profiles=squad_profiles,
+                            grounded_clubs=grounded_clubs,
                         )
 
                     if not domain_issues:
@@ -3836,6 +4274,15 @@ class WorkflowOrchestrator:
                             update={"recommended_signings": verified_pool[:3]}
                         )
                         return fallback_obj_s.model_dump_json(), "orchestrator_workers_loop", tools_called, live_sources
+                if workflow == "suggest_lineup" and self.web_search_enabled and "example com" not in _norm_entity(combined_evidence):
+                    if domain_issues:
+                        break
+                    try:
+                        lu_chk = LineupSuggestionOutput.model_validate_json(last_content)
+                        if len(lu_chk.starting_xi) < 11:
+                            break
+                    except Exception:
+                        break
                 return last_content, "orchestrator_workers_loop", tools_called, live_sources
 
             # If a scouting retry is needed and verified_pool < 3, inject fresh pure positional ranking evidence ONCE
@@ -3906,8 +4353,8 @@ class WorkflowOrchestrator:
                     "content": (
                         f"Query: {query}\n\n"
                         f"{roster_section}"
-                        f"LIVE EVIDENCE:\n{evidence_block[:1200]}\n\n"
-                        f"FETCHED ARTICLES:\n{prompt_articles[:1500]}\n\n"
+                        f"LIVE EVIDENCE:\n{evidence_block}\n\n"
+                        f"FETCHED ARTICLES:\n{prompt_articles}\n\n"
                         f"{ban_note}"
                         f"PREVIOUS ATTEMPT FAILED VERIFICATION: {exc_msg[:300]}\n"
                         f"Fix every issue listed above and output ONLY corrected valid JSON for `{workflow}`."
@@ -3954,6 +4401,24 @@ class WorkflowOrchestrator:
                     except Exception as asm_exc:  # pragma: no cover - defensive
                         logger.warning("deterministic lineup fallback failed: %s", asm_exc)
                         slots, form_used, diags = [], preferred_formation or "4-3-3", []
+                    fallback_cands = [
+                        str(n).strip()
+                        for k in ("gk", "def", "mid", "att")
+                        for n in (grounded_fit_pool or {}).get(k, [])
+                        if str(n).strip()
+                    ] + extract_evidence_player_names(combined_evidence)
+                    if slots and fallback_cands:
+                        resolved_fb = []
+                        for sl in slots:
+                            canon_fb = resolve_player_name(
+                                str(sl.get("player") or ""),
+                                fallback_cands,
+                                evidence=combined_evidence,
+                            )
+                            if canon_fb is not None:
+                                sl["player"] = canon_fb
+                                resolved_fb.append(sl)
+                        slots = resolved_fb
                     if slots and not validate_shape(slots, form_used):
                         inst = [
                             "Hold the grounded shape and keep the verified full-backs high on the overlap.",
@@ -3968,7 +4433,7 @@ class WorkflowOrchestrator:
                             opponent=parsed_lineup[1] if len(parsed_lineup) > 1 else "Opponent",
                             formation=form_used or preferred_formation or "4-3-3",
                             starting_xi=slots,
-                            unavailable_or_injured=unavail_notes[:12],
+                            unavailable_or_injured=unavail_clean,
                             tactical_instructions=inst,
                             opponent_weaknesses_targeted=[
                                 "Slow recovery runs from their advanced full-backs.",

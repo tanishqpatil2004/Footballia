@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Iterable
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 WorkflowName = Literal[
     "predict_winner",
@@ -143,7 +143,7 @@ def extract_evidence_player_names(text: str) -> list[str]:
     if not text:
         return []
     particle_re = r"(?:(?:de|van|der|den|da|dos|del|di|le|la|el|al)\s+)?"
-    pat = rf"\b([A-ZÀ-ÖØ-öø-ÿ][a-zÀ-ÖØ-öø-ÿ'\-]+(?:\s+{particle_re}[A-ZÀ-ÖØ-öø-ÿ][a-zÀ-ÖØ-öø-ÿ'\-]+){{1,2}})\b"
+    pat = rf"\b([A-ZÀ-ÖØ-Þ\u0100-\u017F][a-zÀ-ÖØ-öø-ÿ\u0100-\u017F'\-]+(?:\s+{particle_re}[A-ZÀ-ÖØ-Þ\u0100-\u017F][a-zÀ-ÖØ-öø-ÿ\u0100-\u017F'\-]+){{1,2}})\b"
     seen: set[str] = set()
     out: list[str] = []
     for m in re.finditer(pat, text):
@@ -162,6 +162,35 @@ def _clubs_match(club_a: str, club_b: str) -> bool:
     if not na or not nb:
         return False
     return na == nb or na in nb or nb in na
+
+
+def is_placeholder_club(club_name: str) -> bool:
+    """Return True when `club_name` is empty or a placeholder rather than a real club."""
+    nc = _norm_entity(club_name)
+    return (
+        not nc
+        or nc
+        in {
+            "unknown",
+            "tbd",
+            "other",
+            "n a",
+            "na",
+            "none",
+            "free agent",
+            "club",
+            "club name",
+            "real current club",
+            "external club",
+            "team",
+            "unattached",
+            "retired",
+            "placeholder",
+            "string",
+        }
+        or "other club" in nc
+        or "not club above" in nc
+    )
 
 
 class WinProbabilities(BaseModel):
@@ -218,13 +247,71 @@ class UnifiedMatchForecast(BaseModel):
     live_sources: list[str] = Field(default_factory=list)
 
 
+CANONICAL_ROLE_CODES: tuple[str, ...] = (
+    "GK", "RB", "CB", "LB", "CDM", "CM", "CAM", "RW", "ST", "LW",
+)
+
+
+def normalize_role_code(pos: object) -> str:
+    """Map any free-form position string strictly onto one of the 12 canonical role codes."""
+    raw = str(pos or "").strip()
+    if not raw:
+        return "CM"
+    upper = re.sub(r"[^A-Z0-9]", "", raw.upper())
+    if upper in CANONICAL_ROLE_CODES:
+        return upper
+    _EXACT_ALIASES: dict[str, str] = {
+        "LCB": "CB", "RCB": "CB", "DEF": "CB", "DF": "CB", "DEFENDER": "CB",
+        "LWB": "LB", "RWB": "RB", "FB": "RB", "WB": "RB",
+        "LDM": "CDM", "RDM": "CDM", "DM": "CDM",
+        "LCM": "CM", "RCM": "CM", "MD": "CM", "MID": "CM", "MF": "CM", "MIDFIELDER": "CM",
+        "LAM": "CAM", "RAM": "CAM", "AM": "CAM",
+        "LM": "LW", "RM": "RW", "LF": "LW", "RF": "RW",
+        "FW": "ST", "FWD": "ST", "F": "ST", "ATT": "ST", "CF": "ST", "SS": "ST",
+        "ATTACKER": "ST", "FORWARD": "ST", "STRIKER": "ST",
+    }
+    if upper in _EXACT_ALIASES:
+        return _EXACT_ALIASES[upper]
+    low = re.sub(r"[\s\-_/]+", " ", raw.lower()).strip()
+    left = bool(re.search(r"\bleft\b|\blw\b|\blb\b|\blm\b", low))
+    right = bool(re.search(r"\bright\b|\brw\b|\brb\b|\brm\b", low))
+    if "goal" in low or "keeper" in low:
+        return "GK"
+    if "wing back" in low or "wingback" in low or "full back" in low or "fullback" in low:
+        return "LB" if left and not right else "RB"
+    if "centre back" in low or "center back" in low or "central def" in low:
+        return "CB"
+    if "defensive mid" in low or "holding mid" in low or "pivot" in low or "anchor" in low or "cdm" in low:
+        return "CDM"
+    if "attacking mid" in low or "playmaker" in low or "no 10" in low or "number 10" in low or "cam" in low:
+        return "CAM"
+    if "left mid" in low:
+        return "LW"
+    if "right mid" in low:
+        return "RW"
+    if "midfield" in low or "central mid" in low or "mezzala" in low:
+        return "CM"
+    if "winger" in low or "wing" in low or "wide" in low:
+        return "LW" if left and not right else "RW"
+    if "striker" in low or "forward" in low or "no 9" in low or "number 9" in low or "attacker" in low:
+        return "ST"
+    if "defender" in low or "back" in low:
+        return "LB" if left else ("RB" if right else "CB")
+    return "CM"
+
+
 class ReplacementCandidate(BaseModel):
     name: str = Field(min_length=2)
     current_club: str = Field(min_length=2)
-    position: str = Field(default="Same Role", min_length=1)
+    position: str = Field(default="CM", min_length=1)
     fit_score: float = Field(ge=0.0, le=10.0)
-    stats_comparison: str = Field(min_length=5)
-    playstyle_and_off_ball_fit: str = Field(min_length=5)
+    stats_comparison: str = Field(default="")
+    playstyle_and_off_ball_fit: str = Field(default="")
+
+    @field_validator("position", mode="before")
+    @classmethod
+    def _canon_position(cls, value: object) -> str:
+        return normalize_role_code(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -244,12 +331,17 @@ class PlayerReplacementOutput(BaseModel):
 
     workflow: Literal["predict_player_replacement"] = "predict_player_replacement"
     departing_player: str = Field(min_length=2)
-    departing_player_position: str = Field(default="Unspecified", min_length=1)
+    departing_player_position: str = Field(default="CM", min_length=1)
     club: str = Field(min_length=2)
     target_profile_metrics: list[str] = Field(min_length=1, max_length=8)
     recommended_replacements: list[ReplacementCandidate] = Field(min_length=1, max_length=5)
     tactical_rationale: str = Field(min_length=5)
     live_sources: list[str] = Field(default_factory=list)
+
+    @field_validator("departing_player_position", mode="before")
+    @classmethod
+    def _canon_dep_position(cls, value: object) -> str:
+        return normalize_role_code(value)
 
     @model_validator(mode="after")
     def _validate_external_unique_replacements(self) -> "PlayerReplacementOutput":
@@ -257,8 +349,7 @@ class PlayerReplacementOutput(BaseModel):
         dep_norm = _norm_entity(self.departing_player)
         for cand in self.recommended_replacements:
             c_norm = _norm_entity(cand.name)
-            cc_norm = _norm_entity(cand.current_club)
-            if "other club" in cc_norm or "not club above" in cc_norm or cc_norm in {"other", "unknown", "tbd"}:
+            if is_placeholder_club(cand.current_club):
                 raise ValueError(f"Replacement candidate '{cand.name}' must specify a real current_club, not placeholder '{cand.current_club}'.")
             if c_norm in seen:
                 raise ValueError(f"Duplicate replacement candidate '{cand.name}' is not allowed.")
@@ -278,9 +369,14 @@ class SigningTarget(BaseModel):
     current_club: str = Field(min_length=2)
     position: str = Field(min_length=1)
     fit_score: float = Field(ge=0.0, le=10.0)
-    key_metrics_summary: str = Field(min_length=5)
-    playstyle_fit: str = Field(min_length=5)
+    key_metrics_summary: str = Field(default="")
+    playstyle_fit: str = Field(default="")
     risk_factors: list[str] = Field(default_factory=list)
+
+    @field_validator("position", mode="before")
+    @classmethod
+    def _canon_signing_position(cls, value: object) -> str:
+        return normalize_role_code(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -305,13 +401,17 @@ class SigningSuggestionOutput(BaseModel):
     recommended_signings: list[SigningTarget] = Field(min_length=1, max_length=5)
     live_sources: list[str] = Field(default_factory=list)
 
+    @field_validator("position_needed", mode="before")
+    @classmethod
+    def _canon_position_needed(cls, value: object) -> str:
+        return normalize_role_code(value)
+
     @model_validator(mode="after")
     def _validate_external_unique_signings(self) -> "SigningSuggestionOutput":
         seen: set[str] = set()
         for tgt in self.recommended_signings:
             p_norm = _norm_entity(tgt.player)
-            tc_norm = _norm_entity(tgt.current_club)
-            if "other club" in tc_norm or "not club above" in tc_norm or tc_norm in {"other", "unknown", "tbd"}:
+            if is_placeholder_club(tgt.current_club):
                 raise ValueError(f"Signing target '{tgt.player}' must specify a real current_club, not placeholder '{tgt.current_club}'.")
             if p_norm in seen:
                 raise ValueError(f"Duplicate signing target '{tgt.player}' is not allowed.")

@@ -413,7 +413,7 @@ def _plan_worker_queries(
         return [
             ("next_fixture_worker", f"{q} upcoming fixtures schedule {month_year}", "general"),
             ("live_form_worker", f"{q} next match preview prediction {month_year}", "general"),
-            ("injury_news_worker", f"{q} injury suspension list {month_year} sportsmole", "general"),
+            ("injury_news_worker", f"{q} injury suspension list ruled out {month_year}", "general"),
             ("xg_h2h_worker", f"{q} tactics defense attack recent form {month_year}", "general"),
         ]
 
@@ -476,6 +476,7 @@ def _plan_worker_queries(
                 ("injury_news_worker", f"{team} injuries and suspensions {month_year} sportsmole", "general"),
                 ("club_squad_worker", f"{team} players first team {year_str}", "general"),
                 ("predicted_xi_worker", f"{team} predicted lineup confirmed team news {month_year}", "news"),
+                ("recent_teamsheet_worker", f"{team} recent lineups rotation injured ruled out {month_year}", "news"),
             ]
     single_l = parse_single_team(query)
     q = single_l if single_l else _clean_entity_query(query)
@@ -484,6 +485,7 @@ def _plan_worker_queries(
         ("injury_news_worker", f"{q} injury suspension list {month_year} sportsmole", "general"),
         ("club_squad_worker", f"{q} players first team {year_str}", "general"),
         ("predicted_xi_worker", f"{q} tactical preview formation weaknesses {month_year}", "general"),
+        ("recent_teamsheet_worker", f"{q} recent lineups rotation injured ruled out {month_year}", "news"),
     ]
 
 
@@ -503,7 +505,7 @@ async def dispatch_workflow_workers(
 
     async def _staggered(idx: int, name: str, sq: str, topic: str) -> WorkerDossier:
         if idx > 0 and "PYTEST_CURRENT_TEST" not in os.environ:
-            await asyncio.sleep(0.2 * idx)
+            await asyncio.sleep(0.45 * idx)
         return await _run_search_worker(
             worker_name=name,
             search_query=sq,

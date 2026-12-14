@@ -443,7 +443,7 @@ def test_manager_wrong_position_and_lineup_grounding(monkeypatch) -> None:
             {
                 "name": "Pablo Fournier",
                 "current_club": "Paris Saint-Germain",
-                "position": "Midfielder",
+                "position": "CDM",
                 "fit_score": 8.4,
                 "stats_comparison": "Progressive carries.",
                 "playstyle_and_off_ball_fit": "Central tempo.",
@@ -451,7 +451,7 @@ def test_manager_wrong_position_and_lineup_grounding(monkeypatch) -> None:
             {
                 "name": "James Gallagher",
                 "current_club": "Liverpool",
-                "position": "Midfielder",
+                "position": "CDM",
                 "fit_score": 7.8,
                 "stats_comparison": "Pressing.",
                 "playstyle_and_off_ball_fit": "Defensive work.",
@@ -777,3 +777,33 @@ def test_matchup_team_parsing_trims_request_filler_and_trailing_competitions() -
         "Manchester United",
         "striker",
     )
+
+
+def test_reconcile_match_forecast_script_and_xg_direction() -> None:
+    """Contradictory match_script_summary is reconciled and xG advantage > 0.25 never yields a loss."""
+    from aegis_route.workflows.orchestrator import _reconcile_match_forecast
+    from aegis_route.workflows.schemas import (
+        ExpectedGoalsBreakdown,
+        UnifiedMatchForecast,
+        WinProbabilities,
+    )
+
+    uf = UnifiedMatchForecast(
+        match="Arsenal vs Brentford",
+        recent_form_summary="Arsenal dominant.",
+        key_tactical_factors=["Control"],
+        injury_and_availability_notes=[],
+        match_script_summary="A tight 1-1 draw at the Emirates.",
+        predicted_winner="Arsenal",
+        win_probabilities=WinProbabilities(home_pct=60.0, draw_pct=22.0, away_pct=18.0),
+        predicted_scoreline="0-1",
+        expected_goals=ExpectedGoalsBreakdown(home_xg=2.1, away_xg=0.7),
+        likely_goalscorers=[],
+        confidence=0.75,
+    )
+    rec = _reconcile_match_forecast(uf, "Arsenal", "Brentford")
+    hg, ag = (int(x) for x in rec.predicted_scoreline.split("-"))
+    assert hg > ag
+    assert rec.expected_goals.home_xg > rec.expected_goals.away_xg + 0.25
+    assert rec.predicted_scoreline in rec.match_script_summary
+    assert "1-1" not in rec.match_script_summary

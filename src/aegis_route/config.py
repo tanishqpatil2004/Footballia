@@ -130,22 +130,24 @@ def load_policy(config_path: str | Path, settings: Settings) -> GatewayPolicy:
     for tier_name, tier_data in (rt.get("tiers") or {}).items():
         tiers[tier_name] = TierConfig(**tier_data)
 
-    # Fallback default tiers if YAML is absent (sized for 8GB VRAM GPU)
+    # Fallback default tiers if YAML is absent (single-model 8GB VRAM 8K setup)
     if "fast" not in tiers:
         tiers["fast"] = TierConfig(
             name="fast",
-            base_url="http://localhost:8000/v1",
-            model="Qwen3-0.6B",
-            cost_per_1m_input_usd=0.03,
-            cost_per_1m_output_usd=0.09,
+            base_url="http://localhost:8001/v1",
+            model="Qwen3-8B-AWQ",
+            cost_per_1m_input_usd=0.18,
+            cost_per_1m_output_usd=0.54,
+            timeout_s=90.0,
         )
     if "reasoning" not in tiers:
         tiers["reasoning"] = TierConfig(
             name="reasoning",
             base_url="http://localhost:8001/v1",
-            model="Qwen3-4B-AWQ",
-            cost_per_1m_input_usd=0.12,
-            cost_per_1m_output_usd=0.36,
+            model="Qwen3-8B-AWQ",
+            cost_per_1m_input_usd=0.18,
+            cost_per_1m_output_usd=0.54,
+            timeout_s=90.0,
         )
 
     # Apply env overrides

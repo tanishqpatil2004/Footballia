@@ -299,7 +299,7 @@ def test_reconcile_match_forecast_canonicalizes_goalscorer_name() -> None:
         win_probabilities=WinProbabilities(home_pct=60.0, draw_pct=22.0, away_pct=18.0),
         predicted_scoreline="2-0",
         expected_goals=ExpectedGoalsBreakdown(home_xg=2.1, away_xg=0.7),
-        likely_goalscorers=["Viktor Gyokeres", "Bukayo Sako"],
+        likely_goalscorers=["Viktor Gyokeres", "Bukay Saka", "Bukayo Sako"],
         recent_form_summary="Arsenal won four of their last five matches.",
         key_tactical_factors=["High press"],
         injury_and_availability_notes=[],
@@ -310,6 +310,8 @@ def test_reconcile_match_forecast_canonicalizes_goalscorer_name() -> None:
     ev = "Arsenal vs Brentford preview: Bukayo Saka and Viktor Gyökeres lead the Arsenal attack."
     rec = _reconcile_match_forecast(uf, "Arsenal", "Brentford", combined_evidence=ev)
     assert "Bukayo Saka" in rec.likely_goalscorers
+    assert "Viktor Gyökeres" in rec.likely_goalscorers
+    assert "Bukay Saka" not in rec.likely_goalscorers
     assert "Bukayo Sako" not in rec.likely_goalscorers
 
 

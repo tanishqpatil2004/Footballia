@@ -24,16 +24,15 @@ async def run_sync(forge_url: str, run_preflight: bool) -> None:
         return
 
     if run_preflight:
-        print("\n=== Pre-Flight VRAM Check (8GB RTX 4060 Dual-Tier Budget) ===")
+        print("\n=== Pre-Flight VRAM Check (8GB RTX 4060 Single-Model 8K FP8-KV Budget) ===")
         for model_id, util, quant in (
-            ("Qwen/Qwen3-0.6B", 0.20, "Auto-Detect from Config"),
-            ("Qwen/Qwen3-4B-AWQ", 0.50, "awq"),
+            ("Qwen/Qwen3-8B-AWQ", 0.89, "awq"),
         ):
             try:
                 est = await client.preflight_estimate(
                     model_id=model_id,
                     gpu_memory_utilization=util,
-                    max_model_len=2048,
+                    max_model_len=8192,
                     quantization=quant,
                 )
                 print(json.dumps(est, indent=2))
@@ -55,7 +54,7 @@ def main() -> None:
     cfg = Settings()
     parser = argparse.ArgumentParser(description="Check & sync vLLM-Forge status and pre-flight VRAM.")
     parser.add_argument("--forge-url", default=cfg.vllm_forge_url)
-    parser.add_argument("--preflight", action="store_true", help="Run /api/inspect + /api/estimate for 0.6B and 4B-AWQ.")
+    parser.add_argument("--preflight", action="store_true", help="Run /api/inspect + /api/estimate for 4B-AWQ (8K ctx).")
     args = parser.parse_args()
     asyncio.run(run_sync(args.forge_url, args.preflight))
 

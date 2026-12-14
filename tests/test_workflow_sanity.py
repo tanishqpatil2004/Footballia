@@ -471,3 +471,141 @@ async def test_suggest_lineup_catches_injuries_the_model_declared_healthy(patche
     assert "Lamine Yamal" not in placed
     reported = " ".join(out.unavailable_or_injured)
     assert "Pedri" in reported and "Lamine Yamal" in reported
+
+
+def test_workflow_outputs_canonicalize_names_against_grounded_sources() -> None:
+    """Goalscorers, replacement candidates, and signing candidates canonicalise to grounded spellings."""
+    from aegis_route.workflows.orchestrator import _clean_raw_json, _reconcile_match_forecast
+    from aegis_route.workflows.schemas import (
+        ExpectedGoalsBreakdown,
+        UnifiedMatchForecast,
+        WinProbabilities,
+    )
+
+    # 1. likely_goalscorers in predict_scoreboard
+    ev_match = (
+        "Liverpool vs Arsenal preview: Dominik Szoboszlai and Martin Ødegaard lead midfield, "
+        "while Viktor Gyökeres leads the line."
+    )
+    uf = UnifiedMatchForecast(
+        match="Liverpool vs Arsenal",
+        predicted_winner="Liverpool",
+        win_probabilities=WinProbabilities(home_pct=45.0, draw_pct=28.0, away_pct=27.0),
+        predicted_scoreline="2-1",
+        expected_goals=ExpectedGoalsBreakdown(home_xg=1.8, away_xg=1.1),
+        likely_goalscorers=["Soboszlai", "Odegaard", "Viktor Gyokeres", "Unknown Striker"],
+        recent_form_summary="Both sides enter in strong form.",
+        key_tactical_factors=["Central midfield battle"],
+        injury_and_availability_notes=[],
+        match_script_summary="High-tempo contest.",
+        confidence=0.72,
+        live_sources=["https://example.org/liv-ars"],
+    )
+    rec = _reconcile_match_forecast(uf, "Liverpool", "Arsenal", combined_evidence=ev_match)
+    assert rec.likely_goalscorers == ["Dominik Szoboszlai", "Martin Ødegaard", "Viktor Gyökeres"]
+
+    # 2. predict_player_replacement departing_player and candidates
+    ev_rep = (
+        "Scouting report: Bruno Guimarães (Newcastle United) and Mateo Kovačić (Manchester City) "
+        "could replace Roberto Fernández at Barcelona."
+    )
+    raw_rep = json.dumps(
+        {
+            "workflow": "predict_player_replacement",
+            "departing_player": "Robert Fernandez",
+            "departing_player_position": "CM",
+            "club": "Barcelona",
+            "target_profile_metrics": ["progressive passes/90"],
+            "recommended_replacements": [
+                {
+                    "name": "Guimaraes",
+                    "current_club": "Newcastle United",
+                    "position": "CM",
+                    "fit_score": 8.9,
+                    "stats_comparison": "High progressive passes.",
+                    "playstyle_and_off_ball_fit": "Controls tempo.",
+                },
+                {
+                    "name": "Kovacic",
+                    "current_club": "Manchester City",
+                    "position": "CM",
+                    "fit_score": 8.4,
+                    "stats_comparison": "Press resistant.",
+                    "playstyle_and_off_ball_fit": "Carries through press.",
+                },
+            ],
+            "tactical_rationale": "Need press-resistant ball progressor.",
+        }
+    )
+    rep = PlayerReplacementOutput.model_validate_json(
+        _clean_raw_json(raw_rep, workflow="predict_player_replacement", absence_evidence=ev_rep)
+    )
+    assert rep.departing_player == "Roberto Fernández"
+    assert [c.name for c in rep.recommended_replacements] == ["Bruno Guimarães", "Mateo Kovačić"]
+
+    # 3. suggest_signing candidates
+    ev_sig = "Winger targets: Luis Díaz (Liverpool) and Khvicha Kvaratskhelia (PSG) fit Chelsea."
+    raw_sig = json.dumps(
+        {
+            "workflow": "suggest_signing",
+            "club": "Chelsea",
+            "position_needed": "LW",
+            "squad_tactical_gap": "Needs direct 1v1 winger.",
+            "recommended_signings": [
+                {
+                    "player": "Luis Diaz",
+                    "current_club": "Liverpool",
+                    "position": "LW",
+                    "fit_score": 8.8,
+                    "key_metrics_summary": "High xG + xA.",
+                    "playstyle_fit": "Direct dribbler.",
+                    "risk_factors": ["Age profile"],
+                },
+                {
+                    "player": "Kvaratskhelia",
+                    "current_club": "PSG",
+                    "position": "LW",
+                    "fit_score": 9.0,
+                    "key_metrics_summary": "Elite shot creation.",
+                    "playstyle_fit": "Two-footed threat.",
+                    "risk_factors": ["Transfer fee"],
+                },
+            ],
+        }
+    )
+    sig = SigningSuggestionOutput.model_validate_json(
+        _clean_raw_json(raw_sig, workflow="suggest_signing", absence_evidence=ev_sig)
+    )
+    assert [s.player for s in sig.recommended_signings] == ["Luis Díaz", "Khvicha Kvaratskhelia"]
+
+
+
+def test_match_forecast_injury_notes_grounded_and_canonicalized() -> None:
+    """Injury notes in match forecasts canonicalize names and drop invented absences under live evidence."""
+    from aegis_route.workflows.orchestrator import _reconcile_match_forecast
+    from aegis_route.workflows.schemas import (
+        ExpectedGoalsBreakdown,
+        UnifiedMatchForecast,
+        WinProbabilities,
+    )
+
+    uf = UnifiedMatchForecast(
+        match="Arsenal vs Brentford",
+        recent_form_summary="Arsenal strong at home.",
+        key_tactical_factors=["High press"],
+        injury_and_availability_notes=[
+            "Martin Odegaard (fit)",
+            "Ghost Player (ruled out)",
+        ],
+        match_script_summary="Arsenal win 2-0.",
+        predicted_winner="Arsenal",
+        win_probabilities=WinProbabilities(home_pct=65.0, draw_pct=20.0, away_pct=15.0),
+        predicted_scoreline="2-0",
+        expected_goals=ExpectedGoalsBreakdown(home_xg=2.0, away_xg=0.6),
+        likely_goalscorers=["Bukayo Saka"],
+        confidence=0.8,
+    )
+    ev = "Arsenal vs Brentford: Martin Ødegaard is fit to start and Bukayo Saka leads the attack."
+    rec = _reconcile_match_forecast(uf, "Arsenal", "Brentford", combined_evidence=ev)
+    assert any("Martin Ødegaard" in n for n in rec.injury_and_availability_notes)
+    assert not any("Ghost Player" in n for n in rec.injury_and_availability_notes)

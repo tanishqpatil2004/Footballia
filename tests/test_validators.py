@@ -125,3 +125,47 @@ def test_structured_completions_endpoint() -> None:
     body = resp.json()
     assert body["guardrails_ai_passed"] is True
     assert body["validated_output"]["intent"] == "technical"
+
+
+def test_scouting_schemas_reject_placeholder_clubs() -> None:
+    """PlayerReplacementOutput and SigningSuggestionOutput reject placeholder current_club values."""
+    import pytest
+    from pydantic import ValidationError
+
+    from aegis_route.workflows.schemas import PlayerReplacementOutput, SigningSuggestionOutput
+
+    for bad_club in ("Real Current Club", "Free agent", "Other club", "TBD"):
+        with pytest.raises(ValidationError):
+            PlayerReplacementOutput(
+                departing_player="Declan Rice",
+                departing_player_position="CDM",
+                club="Arsenal",
+                target_profile_metrics=["Recoveries"],
+                recommended_replacements=[
+                    {
+                        "name": "Moises Caicedo",
+                        "current_club": bad_club,
+                        "position": "CDM",
+                        "fit_score": 8.5,
+                        "stats_comparison": "Strong ball winner.",
+                        "playstyle_and_off_ball_fit": "Fits pivot.",
+                    }
+                ],
+                tactical_rationale="Need a replacement.",
+            )
+        with pytest.raises(ValidationError):
+            SigningSuggestionOutput(
+                club="Arsenal",
+                position_needed="CDM",
+                squad_tactical_gap="Need depth.",
+                recommended_signings=[
+                    {
+                        "player": "Moises Caicedo",
+                        "current_club": bad_club,
+                        "position": "CDM",
+                        "fit_score": 8.5,
+                        "key_metrics_summary": "Strong ball winner.",
+                        "playstyle_fit": "Fits pivot.",
+                    }
+                ],
+            )

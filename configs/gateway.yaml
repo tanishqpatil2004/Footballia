@@ -25,7 +25,7 @@ guardrails:
     enabled: true
     device: "cuda"            # "cpu" (0 VRAM) or "cuda" (v4 solo torch_compile_bucket: 14.9ms p95 / 13.8ms p50 En seq=256, ~1.37GB VRAM; hybrid v4+v3: ~41.7ms p95, ~2.13GB VRAM)
     model_path: "v4/artifacts/guardrail-router-v4"
-    complex_model_path: "v3/artifacts/guardrail-router-v3"  # Hybrid Option B: v4 safety + v3 complex (v4 complex regressed MCC 0.583->0.407)
+    complex_model_path: null  # Pure v4 guardrail-router-v4 (v3/v1 artifacts removed)
     unsafe_threshold: 1.0     # ESCALATE-only ML policy (no ML score hits >=0.90 precision at ~2% prevalence); hard-block uses deterministic rules only
     t_low_non_en: 0.185       # Per-language non-English escalation threshold calibrated on val
     timeout_ms: 1500
@@ -54,19 +54,19 @@ router:
   complex_score_threshold: 0.39
   token_length_escalation_chars: 1400
   tiers:
-    # Sized to run simultaneously inside an 8GB VRAM laptop GPU (RTX 4060).
+    # Single-model 8GB VRAM setup: Qwen3-8B-AWQ (8192 ctx, FP8 KV) serves both tiers on :8001.
     # Names match vLLM-Forge's `--served-model-name` convention (org prefix stripped).
     fast:
       name: "fast"
-      base_url: "http://localhost:8000/v1"
-      model: "Qwen3-0.6B"
-      cost_per_1m_input_usd: 0.03
-      cost_per_1m_output_usd: 0.09
-      timeout_s: 60.0
+      base_url: "http://localhost:8001/v1"
+      model: "Qwen3-8B-AWQ"
+      cost_per_1m_input_usd: 0.18
+      cost_per_1m_output_usd: 0.54
+      timeout_s: 90.0
     reasoning:
       name: "reasoning"
       base_url: "http://localhost:8001/v1"
-      model: "Qwen3-4B-AWQ"
-      cost_per_1m_input_usd: 0.12
-      cost_per_1m_output_usd: 0.36
+      model: "Qwen3-8B-AWQ"
+      cost_per_1m_input_usd: 0.18
+      cost_per_1m_output_usd: 0.54
       timeout_s: 90.0

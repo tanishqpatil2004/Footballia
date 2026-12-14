@@ -1257,8 +1257,6 @@
                   </div>
                   <span class="chip emerald">Fit ${esc(c.fit_score)}/10</span>
                 </div>
-                <div class="cand-body">${esc(c.stats_comparison)}</div>
-                <div class="cand-foot">${esc(c.playstyle_and_off_ball_fit)}</div>
               </div>`).join("")}
           </div>`;
       } else if (wf === "suggest_signing") {
@@ -1278,50 +1276,16 @@
                   </div>
                   <span class="chip emerald">Fit ${esc(s.fit_score)}/10</span>
                 </div>
-                <div class="cand-body">${esc(s.key_metrics_summary)}</div>
-                <div class="cand-foot">${esc(s.playstyle_fit)}</div>
               </div>`).join("")}
           </div>`;
       } else if (wf === "suggest_lineup") {
-        const unavail = out.unavailable_or_injured || [];
-        const weaknesses = out.opponent_weaknesses_targeted || [];
         const pitchHtml = renderPitchFormation(out.starting_xi || [], out.formation);
         bodyHtml = `
           <div class="card-header">
             <div class="card-title">${esc(out.team)} vs ${esc(out.opponent)}</div>
             <span class="chip indigo">Formation ${esc(out.formation)} (${(out.starting_xi || []).length} Players)</span>
           </div>
-          ${pitchHtml}
-          <details class="xi-details">
-            <summary>View Tactical Roles &amp; Lineup Table &#9662;</summary>
-            <table class="xi-table">
-              <thead><tr><th>Pos</th><th>Player</th><th>Tactical Role</th></tr></thead>
-              <tbody>
-                ${(out.starting_xi || []).map((slot) => `
-                  <tr>
-                    <td><span class="pos-tag">${esc(slot.position)}</span></td>
-                    <td><strong>${esc(slot.player)}</strong></td>
-                    <td>${esc(slot.tactical_role)}</td>
-                  </tr>`).join("")}
-              </tbody>
-            </table>
-          </details>
-          ${unavail.length ? `
-            <div style="margin-bottom:12px;">
-              <div class="nav-label" style="padding:0;margin-bottom:6px;color:var(--rose);">Unavailable / Injured (Excluded)</div>
-              <div class="chip-row">${unavail.map((u) => `<span class="chip rose">${esc(u)}</span>`).join("")}</div>
-            </div>` : ""}
-          <div class="two-col">
-            <div class="sub-box">
-              <h4>Tactical Instructions</h4>
-              <ul>${(out.tactical_instructions || []).map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
-            </div>
-            ${weaknesses.length ? `
-            <div class="sub-box">
-              <h4>Opponent Weaknesses Targeted</h4>
-              <ul>${weaknesses.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>
-            </div>` : ""}
-          </div>`;
+          ${pitchHtml}`;
         followups = [
           { label: "Match Winner Probabilities", wf: "predict_winner", q: `Predict the winner between ${out.team} and ${out.opponent}.` },
           { label: "Scoreboard & xG", wf: "predict_scoreboard", q: `Predict the exact scoreboard and expected goals for ${out.team} vs ${out.opponent}.` },

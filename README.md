@@ -23,7 +23,7 @@ Anything outside these 5 workflows—such as **"Who is the GOAT of football?"** 
 flowchart LR
     C["User Request"] --> SC["Scope & 4-Tier Guardrails\n(Scope Gate -> Regex -> Qdrant -> ModernBERT -> NeMo Colang)"]
     SC -->|"GOAT / Banking / Injection / Betting"| B["400 Blocked"]
-    SC -->|"Valid Workflow (1 of 5)"| RT["Adaptive Router\n(Qwen3-0.6B | Qwen3-4B-AWQ via vLLM Forge)"]
+    SC -->|"Valid Workflow (1 of 5)"| RT["Adaptive Router\n(Qwen3-8B-AWQ via vLLM / OpenAI-Compatible API)"]
     RT --> ORC["WorkflowOrchestrator\n(Spawns Parallel Async Workers)"]
     ORC --> W1["Worker 1: Live Form & Stats (ddgs)"]
     ORC --> W2["Worker 2: Injury & Team News (ddgs)"]
@@ -73,10 +73,18 @@ All metrics below are directly measured in [`evals/results/`](evals/results/) an
 
 ---
 
-## Quickstart & Demo Requests (Local 8 GB RTX 4060 + `vLLM Forge`)
+## Quickstart & Running Locally (8 GB RTX 4060 or External API)
+
+### Prerequisites
+- **Python 3.12+**
+- **For local 8 GB GPU serving (Windows + WSL2):** NVIDIA RTX 4060 (or any 8 GB+ CUDA GPU) with WSL2 Ubuntu and `vLLM` installed (or Ollama on native Windows).
+- **No local GPU?** You can point `FAST_TIER_BASE_URL` / `REASONING_TIER_BASE_URL` in `.env` to any OpenAI-compatible API endpoint instead of running Step A.
+
+### 1. First-Time Environment Setup
 
 ```powershell
-cd E:\project
+git clone <your-repo-url>
+cd project
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
@@ -85,9 +93,36 @@ pip install -e ".[dev,eval,loadtest]"
 pip install -e ".[engines]"
 
 Copy-Item .env.example .env
-pytest -v
-uvicorn aegis_route.server:app --host 0.0.0.0 --port 8080 --reload
+# Optional: set TAVILY_API_KEY in .env for Tavily search (otherwise free DuckDuckGo + Wikipedia APIs are used automatically)
+
+# Verify unit & integration tests
+.\.venv\Scripts\python.exe -m pytest -q
 ```
+
+### 2. Starting the Full Stack (Upstream LLM + Gateway)
+
+The AegisRoute gateway (`:8080`) **does not host the LLM itself** — it routes workflow synthesis to the OpenAI-compatible backend configured in [`configs/gateway.yaml`](configs/gateway.yaml) and `.env` (default: `Qwen3-8B-AWQ` on `http://localhost:8001/v1`).
+
+**Step A — Start the upstream vLLM server (in WSL2, Terminal 1):**
+
+```powershell
+wsl -e bash /mnt/e/project/scripts/launch_vllm_wsl_8gb.sh
+```
+
+Wait until `Reasoning Tier (:8001) is READY.` appears (`Qwen/Qwen3-8B-AWQ`, `5120` ctx, `--kv-cache-dtype fp8`, `--attention-backend TRITON_ATTN`, `--gpu-memory-utilization 0.86`).
+*(Tip: close heavy GPU apps like Steam/Epic/extra browsers before launching so WSL2 CUDA has max VRAM headroom. Alternatively, point `.env` to Ollama or any OpenAI-compatible API.)*
+
+**Step B — Start the AegisRoute Gateway (PowerShell, Terminal 2):**
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn aegis_route.server:app --host 0.0.0.0 --port 8080
+```
+
+Open **`http://localhost:8080`** in your browser to use the Footballia UI, or check health with `curl.exe -s http://localhost:8080/health`.
+
+**Troubleshooting:**
+- **`Connection error while reaching the analysis server.` / `httpx.ConnectError` in gateway logs:** The gateway on `:8080` is running, but the upstream LLM server on `:8001` is not running or unreachable. Start Step A first and verify `curl.exe -s http://localhost:8001/v1/models`.
+- **vLLM `Free memory on device cuda:0` error:** Close GPU-heavy desktop apps or lower `--gpu-memory-utilization` / `--max-model-len` in [`scripts/launch_vllm_wsl_8gb.sh`](scripts/launch_vllm_wsl_8gb.sh).
 
 ### Demo Requests
 
@@ -107,6 +142,7 @@ curl.exe -s -X POST http://localhost:8080/v1/chat/completions `
 ```
 
 ### Docs & Guides
+- [`docs/05_guardrails_v1_to_v4_report.md`](docs/05_guardrails_v1_to_v4_report.md) — Guardrails evolution report (v1 → v4), benchmarks, and latency optimizations
 - [`docs/00_system_design_doc.md`](docs/00_system_design_doc.md) — Full System Design Doc & concepts reference
 - [`docs/04_phased_production_plan.md`](docs/04_phased_production_plan.md) — 6-phase production plan & `vLLM Forge` (`E:\vllm-forge`) ecosystem bridge
 - [`docs/01_architecture_and_roadmap.md`](docs/01_architecture_and_roadmap.md) — RTX 4060 8 GB VRAM memory budget
