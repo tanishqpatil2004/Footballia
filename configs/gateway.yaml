@@ -1,5 +1,5 @@
 gateway:
-  name: "aegis-route"
+  name: "footballia"
   strict_workflow_harness: true   # Only the 5 football workflows are allowed; blocks GOAT/off-topic queries
   block_on_unsafe: true
   redact_pii_instead_of_block: false

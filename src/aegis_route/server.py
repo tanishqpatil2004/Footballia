@@ -181,6 +181,18 @@ def create_app(container: AppContainer | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="UI bundle not found.")
         return HTMLResponse(content=ui_file.read_text(encoding="utf-8"))
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        svg = (
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+            "<rect width='64' height='64' rx='16' fill='#4f46e5'/>"
+            "<circle cx='32' cy='32' r='20' fill='#ffffff'/>"
+            "<polygon points='32,20 41,27 38,38 26,38 23,27' fill='#0f172a'/>"
+            "<path d='M32 12v8M51 26l-10 1M44 48l-6-10M20 48l6-10M13 26l10 1' "
+            "stroke='#0f172a' stroke-width='2.6' stroke-linecap='round'/></svg>"
+        )
+        return Response(content=svg, media_type="image/svg+xml")
+
     @app.get("/health")
     async def health(ctx: AppContainer = Depends(get_container)) -> dict[str, Any]:
         return {

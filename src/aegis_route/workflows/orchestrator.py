@@ -89,7 +89,7 @@ _MANAGERS_OR_NONPLAYERS: frozenset[str] = frozenset({
 })
 
 _FOOTBALL_DOMAIN_PROMPT = (
-    "You are AegisRoute Football Tactical Orchestrator with deep ball knowledge: "
+    "You are Footballia Football Tactical Orchestrator with deep ball knowledge: "
     "analyze recoveries/90, progressive carries, dribbles/take-ons, off-the-ball movement, "
     "PPDA, rest defense, squad availability/injuries, and single-match xG/xA. "
     "Ground every claim strictly in LIVE EVIDENCE and FETCHED ARTICLES. "

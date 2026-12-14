@@ -60,8 +60,8 @@ All metrics below are directly measured in [`evals/results/`](evals/results/) an
 |---|---:|---:|---:|---:|---:|
 | Always Reasoning (`gpt-4-1106-preview`) | 0.7814 | \$0.003293 | 0.00% | 100.00% | 0.00% |
 | Heuristic Router (`tau=0.45`) | 0.7358 | \$0.002843 | 13.67% | 94.16% | 35.20% |
-| AegisRoute `ModernBERT-large` (`tau=0.6`) | 0.7631 | \$0.002382 | 27.67% | 97.65% | 16.85% |
-| **AegisRoute `ModernBERT-large` (`tau=0.7`)** | **0.7503** | **\$0.001470** | **55.35%** | **96.02%** | **31.69%** |
+| Footballia `ModernBERT-large` (`tau=0.6`) | 0.7631 | \$0.002382 | 27.67% | 97.65% | 16.85% |
+| **Footballia `ModernBERT-large` (`tau=0.7`)** | **0.7503** | **\$0.001470** | **55.35%** | **96.02%** | **31.69%** |
 
 ![RouterBench Cost-Accuracy Pareto Frontier](docs/assets/routerbench_pareto.png)
 
@@ -83,8 +83,8 @@ All metrics below are directly measured in [`evals/results/`](evals/results/) an
 ### 1. First-Time Environment Setup
 
 ```powershell
-git clone <your-repo-url>
-cd project
+git clone https://github.com/tanishqpatil2004/Footballia.git
+cd Footballia
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
@@ -95,13 +95,25 @@ pip install -e ".[engines]"
 Copy-Item .env.example .env
 # Optional: set TAVILY_API_KEY in .env for Tavily search (otherwise free DuckDuckGo + Wikipedia APIs are used automatically)
 
+# Download fine-tuned Tier-3 v4 guardrail weights into v4/artifacts/
+.\.venv\Scripts\hf.exe download Vincenzo2K04/aegis-route-guardrail-v4 --local-dir v4/artifacts
+
 # Verify unit & integration tests
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
+### Models & Weights (Hugging Face)
+
+| Role | Model | Source |
+|---|---|---|
+| **Workflow Synthesis LLM** *(Reasoning Tier)* | `Qwen/Qwen3-8B-AWQ` | [Hugging Face (`Qwen/Qwen3-8B-AWQ`)](https://huggingface.co/Qwen/Qwen3-8B-AWQ) — pulled automatically by `launch_vllm_wsl_8gb.sh` |
+| **Tier-3 Guardrail Router (v4)** *(English + Multilingual)* | `ModernBERT-large` + `mmBERT-base` | [Hugging Face (`Vincenzo2K04/aegis-route-guardrail-v4`)](https://huggingface.co/Vincenzo2K04/aegis-route-guardrail-v4) — place in `v4/artifacts/` |
+| **Tier-2 Semantic Embeddings** | `BAAI/bge-small-en-v1.5` | [Hugging Face (`BAAI/bge-small-en-v1.5`)](https://huggingface.co/BAAI/bge-small-en-v1.5) — auto-downloaded on CPU |
+| **Fine-Tuned Football LoRA** *(optional)* | `Qwen3-1.7B` Football Analyst LoRA | [Hugging Face (`Vincenzo2K04/footballia-qwen3-1.7b-lora`)](https://huggingface.co/Vincenzo2K04/footballia-qwen3-1.7b-lora) |
+
 ### 2. Starting the Full Stack (Upstream LLM + Gateway)
 
-The AegisRoute gateway (`:8080`) **does not host the LLM itself** — it routes workflow synthesis to the OpenAI-compatible backend configured in [`configs/gateway.yaml`](configs/gateway.yaml) and `.env` (default: `Qwen3-8B-AWQ` on `http://localhost:8001/v1`).
+The Footballia gateway (`:8080`) **does not host the LLM itself** — it routes workflow synthesis to the OpenAI-compatible backend configured in [`configs/gateway.yaml`](configs/gateway.yaml) and `.env` (default: `Qwen3-8B-AWQ` on `http://localhost:8001/v1`).
 
 **Step A — Start the upstream vLLM server (in WSL2, Terminal 1):**
 
@@ -112,7 +124,7 @@ wsl -e bash /mnt/e/project/scripts/launch_vllm_wsl_8gb.sh
 Wait until `Reasoning Tier (:8001) is READY.` appears (`Qwen/Qwen3-8B-AWQ`, `5120` ctx, `--kv-cache-dtype fp8`, `--attention-backend TRITON_ATTN`, `--gpu-memory-utilization 0.86`).
 *(Tip: close heavy GPU apps like Steam/Epic/extra browsers before launching so WSL2 CUDA has max VRAM headroom. Alternatively, point `.env` to Ollama or any OpenAI-compatible API.)*
 
-**Step B — Start the AegisRoute Gateway (PowerShell, Terminal 2):**
+**Step B — Start the Footballia Gateway (PowerShell, Terminal 2):**
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn aegis_route.server:app --host 0.0.0.0 --port 8080
