@@ -157,11 +157,31 @@ def extract_evidence_player_names(text: str) -> list[str]:
 
 def _clubs_match(club_a: str, club_b: str) -> bool:
     """Return True if two club strings refer to the same club (e.g. 'FC Barcelona' == 'Barcelona')."""
-    na = re.sub(r"\b(fc|cf|sc|ac|afc|rfc|club|de|futbol|football)\b", "", _norm_entity(club_a)).strip()
-    nb = re.sub(r"\b(fc|cf|sc|ac|afc|rfc|club|de|futbol|football)\b", "", _norm_entity(club_b)).strip()
+    na = re.sub(r"\b(fc|cf|sc|afc|rfc|club|de|futbol|football)\b", "", _norm_entity(club_a)).strip()
+    nb = re.sub(r"\b(fc|cf|sc|afc|rfc|club|de|futbol|football)\b", "", _norm_entity(club_b)).strip()
+    na = re.sub(r"\s+", " ", na)
+    nb = re.sub(r"\s+", " ", nb)
     if not na or not nb:
         return False
-    return na == nb or na in nb or nb in na
+    if na == nb:
+        return True
+    # Prevent "AC Milan" matching "Inter Milan" or "Real Betis" matching "Real Madrid"
+    distinct_pairs = (
+        ("inter", "ac milan"),
+        ("inter milan", "ac milan"),
+        ("inter", "milan"),
+        ("inter milan", "milan"),
+        ("manchester city", "manchester united"),
+        ("real madrid", "atletico madrid"),
+        ("real madrid", "real sociedad"),
+        ("real madrid", "real betis"),
+    )
+    for p1, p2 in distinct_pairs:
+        if (p1 in na and p2 in nb) or (p2 in na and p1 in nb):
+            return False
+    if len(na) >= 4 and len(nb) >= 4:
+        return bool(re.search(rf"\b{re.escape(na)}\b", nb) or re.search(rf"\b{re.escape(nb)}\b", na))
+    return False
 
 
 def is_placeholder_club(club_name: str) -> bool:

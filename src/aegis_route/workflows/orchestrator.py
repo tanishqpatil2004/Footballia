@@ -138,6 +138,9 @@ _FALLBACK_EXTERNAL_TARGETS: dict[str, list[tuple[str, str]]] = {
         ("Marc Guehi", "Crystal Palace"),
         ("Alphonso Davies", "Bayern Munich"),
         ("Achraf Hakimi", "Paris Saint-Germain"),
+        ("Pedro Porro", "Tottenham Hotspur"),
+        ("Jeremie Frimpong", "Liverpool"),
+        ("Malo Gusto", "Chelsea"),
         ("Theo Hernandez", "Al Hilal"),
         ("Andrew Robertson", "Liverpool"),
         ("Antonio Rudiger", "Real Madrid"),
@@ -414,20 +417,69 @@ def _is_wrong_fixture_url(url: str, focus_terms: list[str]) -> bool:
 
 
 def _normalize_match_key(team_a: str, team_b: str) -> tuple[str, str]:
-    na = re.sub(r"\b(fc|cf|afc|club)\b", "", _norm_entity(team_a)).strip()
-    nb = re.sub(r"\b(fc|cf|afc|club)\b", "", _norm_entity(team_b)).strip()
-    # Normalize common short names like 'man city' <-> 'manchester city'
+    na = re.sub(r"\b(fc|cf|afc|club|real\s+club)\b", "", _norm_entity(team_a)).strip()
+    nb = re.sub(r"\b(fc|cf|afc|club|real\s+club)\b", "", _norm_entity(team_b)).strip()
+    # Normalize common short names and frequent typos
     aliases = {
         "man city": "manchester city",
         "man united": "manchester united",
         "man utd": "manchester united",
         "barca": "barcelona",
+        "barcalona": "barcelona",
         "atleti": "atletico madrid",
+        "atletico": "atletico madrid",
         "spurs": "tottenham hotspur",
         "tottenham": "tottenham hotspur",
         "psg": "paris saint germain",
+        "real soceidad": "real sociedad",
+        "sociedad": "real sociedad",
+        "la real": "real sociedad",
     }
     return aliases.get(na, na), aliases.get(nb, nb)
+
+
+def _match_keys_similar(k1: str, k2: str) -> bool:
+    """Return True when two normalized club keys refer to the same team (handles minor typos)."""
+    if not k1 or not k2:
+        return False
+    if k1 == k2:
+        return True
+    t1, t2 = k1.split(), k2.split()
+    if len(t1) == len(t2):
+        # Allow 1-character typo on any >=5-char token when other tokens match
+        from aegis_route.workflows.schemas import _edit_distance_le1
+
+        if all(
+            a == b or (len(a) >= 5 and len(b) >= 5 and _edit_distance_le1(a, b))
+            for a, b in zip(t1, t2, strict=True)
+        ):
+            return True
+    return False
+
+
+def _lookup_match_cache(
+    cache: dict[tuple[str, str], tuple[float, UnifiedMatchForecast, list[str], list[str]]],
+    team_a: str,
+    team_b: str,
+    ttl_s: float,
+) -> tuple[UnifiedMatchForecast, list[str], list[str], bool] | None:
+    """Look up (team_a, team_b) in `_match_cache`, returning (forecast, tools, sources, reversed)."""
+    ka, kb = _normalize_match_key(team_a, team_b)
+    now_m = time.monotonic()
+    cached = cache.get((ka, kb))
+    if cached and (now_m - cached[0] < ttl_s):
+        return cached[1], cached[2], cached[3], False
+    rev_cached = cache.get((kb, ka))
+    if rev_cached and (now_m - rev_cached[0] < ttl_s):
+        return rev_cached[1], rev_cached[2], rev_cached[3], True
+    for (ca, cb), (ts, fc, c_tools, c_sources) in cache.items():
+        if now_m - ts >= ttl_s:
+            continue
+        if _match_keys_similar(ka, ca) and _match_keys_similar(kb, cb):
+            return fc, c_tools, c_sources, False
+        if _match_keys_similar(ka, cb) and _match_keys_similar(kb, ca):
+            return fc, c_tools, c_sources, True
+    return None
 
 
 def _reconcile_match_script(
@@ -450,19 +502,20 @@ def _reconcile_match_script(
     away_key = _norm_entity(re.sub(r"\b(fc|cf|afc|sc)\b", "", away_label, flags=re.IGNORECASE)).strip()
 
     contradicts_outcome = False
+    _draw_hedge_re = r"\b(?:draw|stalemate|level|share the points|share the spoils|all square|balance the game|even contest|cancel each other)\b"
     if hg > ag:
-        if re.search(r"\b(?:draw|stalemate|level|share the points|share the spoils|all square)\b", script_norm):
+        if re.search(_draw_hedge_re, script_norm):
             contradicts_outcome = True
         elif away_key and re.search(
-            rf"\b{re.escape(away_key)}\b[^.\n]{{0,35}}\b(?:win|wins|victory|triumph|edge|beat)\b",
+            rf"\b{re.escape(away_key)}\b[^.\n]{{0,85}}\b(?:win|wins|victory|triumph|edge|beat)\b",
             script_norm,
         ):
             contradicts_outcome = True
     elif ag > hg:
-        if re.search(r"\b(?:draw|stalemate|level|share the points|share the spoils|all square)\b", script_norm):
+        if re.search(_draw_hedge_re, script_norm):
             contradicts_outcome = True
         elif home_key and re.search(
-            rf"\b{re.escape(home_key)}\b[^.\n]{{0,35}}\b(?:win|wins|victory|triumph|edge|beat)\b",
+            rf"\b{re.escape(home_key)}\b[^.\n]{{0,85}}\b(?:win|wins|victory|triumph|edge|beat)\b",
             script_norm,
         ):
             contradicts_outcome = True
@@ -767,7 +820,19 @@ def _reconcile_match_forecast(
 def _flip_forecast(forecast: UnifiedMatchForecast, home_name: str, away_name: str) -> UnifiedMatchForecast:
     """Flip cached Home/Away forecast when the caller queries the reverse fixture order."""
     m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*$", forecast.predicted_scoreline)
-    flipped_score = f"{m.group(2)}-{m.group(1)}" if m else forecast.predicted_scoreline
+    fhg, fag = (int(m.group(2)), int(m.group(1))) if m else (1, 1)
+    flipped_score = f"{fhg}-{fag}" if m else forecast.predicted_scoreline
+    flipped_hxg = forecast.expected_goals.away_xg
+    flipped_axg = forecast.expected_goals.home_xg
+    flipped_script = _reconcile_match_script(
+        forecast.match_script_summary,
+        home_name,
+        away_name,
+        fhg,
+        fag,
+        flipped_hxg,
+        flipped_axg,
+    )
     return forecast.model_copy(
         update={
             "match": f"{home_name} vs {away_name}",
@@ -778,9 +843,10 @@ def _flip_forecast(forecast: UnifiedMatchForecast, home_name: str, away_name: st
             ),
             "predicted_scoreline": flipped_score,
             "expected_goals": ExpectedGoalsBreakdown(
-                home_xg=forecast.expected_goals.away_xg,
-                away_xg=forecast.expected_goals.home_xg,
+                home_xg=flipped_hxg,
+                away_xg=flipped_axg,
             ),
+            "match_script_summary": flipped_script,
         }
     )
 
@@ -818,7 +884,7 @@ def _compact_schema_spec(workflow: WorkflowName) -> str:
             '"match_script_summary":"string","predicted_winner":"Team A or Team B or Draw",'
             '"win_probabilities":{"home_pct":50.0,"draw_pct":25.0,"away_pct":25.0},'
             '"predicted_scoreline":"2-1","expected_goals":{"home_xg":1.6,"away_xg":1.1},'
-            '"likely_goalscorers":[],'
+            '"likely_goalscorers":["Active Player 1","Active Player 2"],'
             '"confidence":0.75,"live_sources":["https://..."]}'
         ),
         "predict_player_replacement": (
@@ -1063,6 +1129,20 @@ _NON_PLAYER_ABSENCE_TOKENS = {
     "today", "tomorrow", "yesterday", "weekend", "matchday", "match", "fixture",
     "fixtures", "squad", "team", "club", "manager", "boss", "coach", "referee",
     "injury", "injuries", "news", "update", "report", "source",
+    "similar", "players", "player", "ranking", "rankings", "best", "top",
+    "alternative", "alternatives", "replacement", "replacements", "profile", "stats",
+    "targets", "target", "scout", "scouting", "market", "value",
+    "suspensions", "suspension", "this", "these", "those", "that", "there", "here",
+    "amid", "the", "despite", "following", "after", "before", "against",
+    "although", "while", "with", "since", "because", "whereas", "though", "however",
+    "park", "stadium", "arena", "doubts", "doubt", "emerge", "emerges", "major", "iraola",
+    "brazil", "england", "france", "spain", "germany", "argentina", "portugal", "italy", "netherlands", "belgium",
+    "mourinho",
+    "atletico", "madr", "madrid", "barcelona", "sociedad", "real", "city", "united",
+    "spurs", "fulham", "tottenham", "hotspur", "liverpool", "arsenal", "chelsea",
+    "bayern", "dortmund", "psg", "juventus", "napoli", "inter", "milan", "roma",
+    "newcastle", "everton", "brighton", "villa", "sunderland", "wolves", "brentford", "leverkusen",
+    "fc", "cf", "afc", "sc",
 }
 
 
@@ -1084,7 +1164,7 @@ def _is_plausible_absence_name(text: str) -> bool:
     toks = [t for t in low.split() if t]
     if not toks or len(toks) > 3:
         return False
-    if low in _NON_PLAYER_POS_WORDS:
+    if low in _NON_PLAYER_POS_WORDS or low in _MANAGERS_OR_NONPLAYERS:
         return False
     if any(t in _NON_PLAYER_ABSENCE_TOKENS for t in toks):
         return False
@@ -2135,9 +2215,12 @@ class WorkflowOrchestrator:
         max_depth = max((len(d.results) for d in dossiers), default=0)
 
         def _is_relevant(item: dict[str, Any]) -> bool:
+            blob = _norm_entity(f"{item.get('title', '')} {item.get('url', '')} {item.get('snippet', '')}")
+            if not any(w in " ".join(terms) for w in ("women", "womens", "wsl", "nwsl", "femenino", "femminile")):
+                if re.search(r"\b(?:women|womens|wsl|nwsl|femenino|femminile)\b", blob):
+                    return False
             if not terms:
                 return True
-            blob = _norm_entity(f"{item.get('title', '')} {item.get('url', '')} {item.get('snippet', '')}")
             return any(t in blob for t in terms)
 
         # Pass 1: priority workers first (availability/squad/injury/scouting/form) so key articles aren't crowded out
@@ -2397,6 +2480,7 @@ class WorkflowOrchestrator:
             n_norm = _norm_entity(name)
             cache_key = f"{n_norm}|{club_norm}"
             cached_club_info = self._player_club_cache.get(cache_key)
+            wiki_extra = ""
             if cached_club_info and (time.monotonic() - cached_club_info[0] < self.match_cache_ttl_s):
                 blobs = cached_club_info[1]
             else:
@@ -2430,17 +2514,16 @@ class WorkflowOrchestrator:
                             break
                     await asyncio.sleep(0.05)
                 blobs = " ".join(blobs_parts).strip()
-                norm_check = _norm_entity(blobs)
-                if not blobs or ("plays as" not in norm_check and "current club" not in norm_check):
-                    try:
-                        wiki_extra = await asyncio.wait_for(
-                            asyncio.to_thread(fetch_wikipedia_player_summary, name),
-                            timeout=4.0,
-                        )
-                        if wiki_extra:
-                            blobs = f"{blobs} {wiki_extra}".strip()
-                    except Exception:
-                        pass
+                wiki_extra = ""
+                try:
+                    wiki_extra = await asyncio.wait_for(
+                        asyncio.to_thread(fetch_wikipedia_player_summary, name),
+                        timeout=4.0,
+                    )
+                    if wiki_extra:
+                        blobs = f"{wiki_extra} {blobs}".strip()
+                except Exception:
+                    pass
                 if blobs:
                     self._player_club_cache[cache_key] = (time.monotonic(), blobs)
 
@@ -2597,11 +2680,12 @@ class WorkflowOrchestrator:
                 if wants_wg and not wants_st and is_st:
                     return f"'{name}' primarily plays '{role_text}' (striker) in live sources, NOT '{dep_pos}'.", None
 
-            # Detect CURRENT club ONLY from Transfermarkt "Current club:" OR Wikipedia "plays as ... for [League club] <Club>" (never prior "from <OldClub> since")
-            raw_clean_space = re.sub(r"\s+", " ", blobs)
+            # Detect CURRENT club from authoritative Wikipedia bio ("who plays as ... for <Club>") or Transfermarkt "Current club:"
+            club_src = wiki_extra if wiki_extra else blobs
+            raw_clean_space = re.sub(r"\s+", " ", club_src)
             m_cur_club = re.search(
                 r"(?:Current club:\s*([A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-&\.]{2,35}?)\s+(?:Joined:|Market)"
-                r"|who\s+plays\s+as\s+[^\.]{3,70}?\s+for\s+(?:(?:English|Spanish|French|German|Italian|Portuguese|Dutch|Belgian|Scottish|Turkish|Premier League|La Liga|Ligue 1|Bundesliga|Serie A|Primeira Liga|Scottish Premiership|EFL Championship|Major League Soccer|Saudi Pro League)\s+)?(?:club\s+)?([A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-&\.]{2,35}?)(?:\s+and\s+the\b|\.|,))",
+                r"|who\s+plays\s+as\s+[^\.]{3,70}?\s+for\s+(?:(?:English|Spanish|French|German|Italian|Portuguese|Dutch|Belgian|Scottish|Turkish|Premier League|La Liga|Ligue 1|Bundesliga|Serie A|Primeira Liga|Scottish Premiership|EFL Championship|Major League Soccer|Saudi Pro League|Süper Lig)\s+)?(?:club\s+)?([A-ZÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-&\.]{2,35}?)(?:\s+and\s+(?:the|captains|for|is|was)\b|\.|,))",
                 raw_clean_space,
             )
             if m_cur_club:
@@ -2750,6 +2834,8 @@ class WorkflowOrchestrator:
                 return
             if nn in _RETIRED_LEGENDS or nn in _MANAGERS_OR_NONPLAYERS or nn == dep_norm:
                 return
+            if dep_norm and (dep_norm in nn or _name_overlaps(nn, dep_norm)):
+                return
             # Evidence prose is full of capitalised competition/club phrases ("Premier
             # League", "Champions League"); those are never footballer names.
             if any(t in _NON_PLAYER_ABSENCE_TOKENS or t in _NON_PLAYER_POS_WORDS for t in nn.split()):
@@ -2828,6 +2914,7 @@ class WorkflowOrchestrator:
         verified_pool: list[Any],
         banned_candidates: set[str],
         combined_evidence: str,
+        live_sources: list[str] | None = None,
     ) -> str | None:
         """Assemble a replacement/signing payload from *verified* candidates only.
 
@@ -2935,26 +3022,28 @@ class WorkflowOrchestrator:
                 if any(_norm_entity(_item_name(x)) == _norm_entity(cand["name"]) for x in pool):
                     continue
                 if workflow == "predict_player_replacement":
+                    role_txt = cand["role"] or dep_pos or "Same Role"
                     pool.append(
                         ReplacementCandidate(
                             name=cand["name"],
                             current_club=cand["club"],
-                            position=cand["role"] or dep_pos or "Same Role",
-                            fit_score=7.0,
-                            stats_comparison="",
-                            playstyle_and_off_ball_fit="",
+                            position=role_txt,
+                            fit_score=7.5,
+                            stats_comparison=f"Verified active {role_txt} at {cand['club']} with strong output in the requested role.",
+                            playstyle_and_off_ball_fit=f"Matches the tactical {role_txt} profile needed by {target_club or 'the club'}.",
                         )
                     )
                 else:
+                    role_txt = cand["role"] or dep_pos or "Squad role"
                     pool.append(
                         SigningTarget(
                             player=cand["name"],
                             current_club=cand["club"],
-                            position=cand["role"] or dep_pos or "Squad role",
-                            fit_score=7.0,
-                            key_metrics_summary="",
-                            playstyle_fit="",
-                            risk_factors=[],
+                            position=role_txt,
+                            fit_score=7.5,
+                            key_metrics_summary=f"Verified active {role_txt} at {cand['club']} matching the target profile.",
+                            playstyle_fit=f"Brings immediate {role_txt} depth and tactical compatibility for {target_club or 'the club'}.",
+                            risk_factors=["Fee and squad integration"],
                         )
                     )
 
@@ -2969,9 +3058,13 @@ class WorkflowOrchestrator:
                 else (parsed_rep[0] if parsed_rep else "Departing player")
             )
             club_name = (
-                last_valid_template.club
-                if isinstance(last_valid_template, PlayerReplacementOutput)
-                else (parsed_rep[1] if parsed_rep else (target_club or "the club"))
+                parsed_rep[1]
+                if parsed_rep and parsed_rep[1]
+                else (
+                    last_valid_template.club
+                    if isinstance(last_valid_template, PlayerReplacementOutput)
+                    else (target_club or "the club")
+                )
             )
             rationale = (
                 f"Verified external {dep_pos or 'first-team'} options for {club_name}: "
@@ -2993,7 +3086,7 @@ class WorkflowOrchestrator:
                     ],
                     recommended_replacements=top,
                     tactical_rationale=rationale,
-                    live_sources=[],
+                    live_sources=[str(u) for u in (live_sources or [])[:3] if str(u).startswith("http")],
                 )
             return out.model_dump_json()
 
@@ -3015,6 +3108,7 @@ class WorkflowOrchestrator:
                     "position_needed": dep_pos or last_valid_template.position_needed,
                     "recommended_signings": top,
                     "squad_tactical_gap": gap,
+                    "live_sources": last_valid_template.live_sources or [str(u) for u in (live_sources or [])[:3] if str(u).startswith("http")],
                 }
             ).model_dump_json()
         return SigningSuggestionOutput(
@@ -3022,7 +3116,7 @@ class WorkflowOrchestrator:
             position_needed=dep_pos or "Squad role",
             squad_tactical_gap=f"Insufficient verified depth at {dep_pos or 'the requested position'}; external reinforcement required.",
             recommended_signings=top,
-            live_sources=[],
+            live_sources=[str(u) for u in (live_sources or [])[:3] if str(u).startswith("http")],
         ).model_dump_json()
 
     def _verify_lineup(
@@ -3175,7 +3269,16 @@ class WorkflowOrchestrator:
         ):
             single_team = parse_single_team(query)
             if single_team:
+                nf_key = f"nextfix|{_norm_entity(single_team)}"
+                nf_cached = self._player_club_cache.get(nf_key)
+                if nf_cached and (time.monotonic() - nf_cached[0] < self.match_cache_ttl_s) and nf_cached[1]:
+                    resolved_teams = (single_team, nf_cached[1])
+                    if workflow in {"predict_winner", "predict_scoreboard"}:
+                        match_teams = resolved_teams
+                    else:
+                        parsed_lineup = resolved_teams
                 try:
+                  if resolved_teams is None:
                     sched_res = await asyncio.wait_for(
                         asyncio.to_thread(
                             search_live_football,
@@ -3187,6 +3290,8 @@ class WorkflowOrchestrator:
                         timeout=6.0,
                     )
                     sched_items = sched_res.get("results", []) or []
+                  else:
+                    sched_items = []
                     sched_notes = [
                         f"{it.get('title', '')}: {it.get('snippet', '')}"
                         for it in sched_items[:4]
@@ -3229,6 +3334,7 @@ class WorkflowOrchestrator:
                             and len(opp_cand.split()) <= 4
                             and not _clubs_match(opp_cand, single_team)
                         ):
+                            self._player_club_cache[nf_key] = (time.monotonic(), opp_cand)
                             resolved_teams = (single_team, opp_cand)
                             if workflow in {"predict_winner", "predict_scoreboard"}:
                                 match_teams = resolved_teams
@@ -3240,16 +3346,11 @@ class WorkflowOrchestrator:
         # 1. Check short-TTL unified match cache for predict_winner <-> predict_scoreboard consistency
         if match_teams is not None:
             ta, tb = match_teams
-            ka, kb = _normalize_match_key(ta, tb)
-            cached = self._match_cache.get((ka, kb))
-            if cached and (time.monotonic() - cached[0] < self.match_cache_ttl_s):
-                _, forecast, c_tools, c_sources = cached
-                return _project_forecast(forecast, workflow), "orchestrator_workers_loop", c_tools, c_sources
-            rev_cached = self._match_cache.get((kb, ka))
-            if rev_cached and (time.monotonic() - rev_cached[0] < self.match_cache_ttl_s):
-                _, forecast, c_tools, c_sources = rev_cached
-                flipped = _flip_forecast(forecast, ta, tb)
-                return _project_forecast(flipped, workflow), "orchestrator_workers_loop", c_tools, c_sources
+            hit = _lookup_match_cache(self._match_cache, ta, tb, self.match_cache_ttl_s)
+            if hit is not None:
+                forecast, c_tools, c_sources, is_rev = hit
+                out_fc = _flip_forecast(forecast, ta, tb) if is_rev else forecast
+                return _project_forecast(out_fc, workflow), "orchestrator_workers_loop", c_tools, c_sources
 
         dossiers: list[WorkerDossier] = await dispatch_workflow_workers(
             workflow=workflow,
@@ -3574,18 +3675,31 @@ class WorkflowOrchestrator:
                     except Exception:
                         pass
 
-                if sum(len(v) for v in structured_pool.values()) < 11 and team_label and "PYTEST_CURRENT_TEST" not in os.environ:
+                if team_label and "PYTEST_CURRENT_TEST" not in os.environ:
                     try:
                         wiki_sq = await asyncio.wait_for(
                             asyncio.to_thread(fetch_wikipedia_club_squad, team_label),
                             timeout=8.0,
                         )
                         if sum(len(v) for v in wiki_sq.values()) >= 11:
-                            for g_k in ("gk", "def", "mid", "att"):
-                                structured_pool[g_k] = [
-                                    p for p in wiki_sq.get(g_k, [])
-                                    if not any(inj and (inj in _norm_entity(p) or _norm_entity(p) in inj) for inj in injured_names)
-                                ]
+                            wiki_all = [
+                                _norm_entity(wp)
+                                for g_k in ("gk", "def", "mid", "att")
+                                for wp in wiki_sq.get(g_k, [])
+                            ]
+                            # Filter out any non-squad transfer-rumor names if structured_pool came from a web article
+                            if sum(len(v) for v in structured_pool.values()) >= 11:
+                                for g_k in ("gk", "def", "mid", "att"):
+                                    structured_pool[g_k] = [
+                                        p for p in structured_pool.get(g_k, [])
+                                        if any(_name_overlaps(_norm_entity(p), wn) for wn in wiki_all)
+                                    ]
+                            if sum(len(v) for v in structured_pool.values()) < 11:
+                                for g_k in ("gk", "def", "mid", "att"):
+                                    structured_pool[g_k] = [
+                                        p for p in wiki_sq.get(g_k, [])
+                                        if not any(inj and (inj in _norm_entity(p) or _norm_entity(p) in inj) for inj in injured_names)
+                                    ]
                     except Exception:
                         pass
 
@@ -3862,7 +3976,8 @@ class WorkflowOrchestrator:
                 "6. In `match` ('Team A vs Team B'), `home_pct` & `home_xg` ALWAYS belong to Team A (FIRST team), and `away_pct` & `away_xg` ALWAYS belong to Team B (SECOND team). "
                 "Do NOT copy the template's 50/25/25 probabilities or 0.75 confidence; estimate realistic probabilities from league tier, squad quality, and form. "
                 "If Team B (second team) is stronger in your summary, set `away_pct > home_pct`, `away_xg > home_xg`, `AwayGoals > HomeGoals`, and `predicted_winner = Team B`. "
-                "Sum win_probabilities to 100, never leave zeros, and ensure `match_script_summary` matches `predicted_scoreline` and `predicted_winner` exactly (never write '1-1' in prose while JSON says '0-1').\n"
+                "Sum win_probabilities to 100, never leave zeros, and ensure `match_script_summary` matches `predicted_scoreline` and `predicted_winner` exactly (never write '1-1' or 'balance the game' in prose while JSON says '0-1' or '1-2').\n"
+                "7. When `predicted_scoreline` has total goals > 0, populate `likely_goalscorers` with 1-3 fit, active players from the two squads in LIVE EVIDENCE (never injured/ruled-out players, managers, or retired stars).\n"
             )
         elif workflow == "predict_player_replacement":
             extra_rules = (
@@ -3885,6 +4000,11 @@ class WorkflowOrchestrator:
                 "8. Strictly obey real player positions across EVERY slot (DEF only in LB/CB/RB, MID only in CDM/CM/CAM, FWD only in LW/RW/ST — NEVER put a defender in midfield or a winger at central ST ahead of the team's true/in-form #9 striker like Raphinha when form supports him). ALWAYS start the first-choice fit GK first under GK:, list all injured/suspended/unavailable players (names only) in `unavailable_or_injured`, and EXCLUDE them.\n"
             )
 
+        prompt_query = (
+            f"Analyze the upcoming match: {match_teams[0]} vs {match_teams[1]}."
+            if workflow in {"predict_winner", "predict_scoreboard"} and match_teams
+            else query
+        )
         sys_msg = {
             "role": "system",
             "content": (
@@ -3902,19 +4022,18 @@ class WorkflowOrchestrator:
         roster_section = f"GROUNDED ROSTER BRIEF:\n{grounded_roster_brief}\n\n" if grounded_roster_brief else ""
         ev_for_prompt = evidence_block
         art_for_prompt = prompt_articles
-        if workflow in {"suggest_lineup", "predict_player_replacement", "suggest_signing"}:
-            # Keep 100% of roster_section (INJURED/OUT + verified squad/shortlist) and pack
-            # evidence + prioritized articles within ~3,400 input tokens
-            # so 5120-ctx local models never hit HTTP 400 blind-trimming.
-            budget = max(3500, 12500 - len(roster_section))
-            ev_budget = min(len(evidence_block), max(2500, budget // 2))
-            ev_for_prompt = evidence_block[:ev_budget]
-            art_budget = max(1500, budget - len(ev_for_prompt))
-            art_for_prompt = prompt_articles[:art_budget]
+        # Keep 100% of roster_section (INJURED/OUT + verified squad/shortlist) and pack
+        # evidence + prioritized articles within ~2,400 input tokens so 4096/5120-ctx
+        # local models never hit HTTP 400 context-length errors.
+        budget = max(3000, 9000 - len(roster_section))
+        ev_budget = min(len(evidence_block), max(2000, budget // 2))
+        ev_for_prompt = evidence_block[:ev_budget]
+        art_budget = max(1200, budget - len(ev_for_prompt))
+        art_for_prompt = prompt_articles[:art_budget]
         user_msg = {
             "role": "user",
             "content": (
-                f"Query: {query}\n\n"
+                f"Query: {prompt_query}\n\n"
                 f"{roster_section}"
                 f"LIVE EVIDENCE:\n{ev_for_prompt}\n\n"
                 f"FETCHED ARTICLES:\n{art_for_prompt}"
@@ -3943,6 +4062,7 @@ class WorkflowOrchestrator:
             else max(2, min(2, self.copilot_runner.max_retries + 1))
         )
         for attempt in range(max_attempts):
+            domain_issues = []
             payload: dict[str, Any] = {
                 "model": tier.model,
                 "messages": messages,
@@ -3972,14 +4092,14 @@ class WorkflowOrchestrator:
                         "content": (
                             f"Query: {query}\n\n"
                             f"{roster_section}"
-                            f"LIVE EVIDENCE:\n{evidence_block[:5000]}\n\n"
-                            f"FETCHED ARTICLES:\n{prompt_articles[:6000]}\n\n"
+                            f"LIVE EVIDENCE:\n{evidence_block[:3000]}\n\n"
+                            f"FETCHED ARTICLES:\n{prompt_articles[:3500]}\n\n"
                             f"PREVIOUS ATTEMPT FAILED VERIFICATION: {exc_msg[:200]}\n"
                             f"Fix every issue listed above and output ONLY corrected valid JSON for `{workflow}`."
                         ),
                     },
                 ]
-                payload["max_tokens"] = 900
+                payload["max_tokens"] = 800
                 resp = await upstream.complete_raw(payload, tier)
             choice_msg = resp["choices"][0]["message"]
             # Squad pages frequently fail to parse (JS render, preview-only evidence),
@@ -4134,7 +4254,11 @@ class WorkflowOrchestrator:
                         corrections = v_state.get("club_corrections") or {}
                         rejected_map = v_state.get("rejected") or {}
                         banned_candidates.update(rejected_map.keys())
-                        # Apply verified 2026 current_club auto-corrections cleanly
+                        # Respect explicit user-requested target club (e.g. "at Barcelona")
+                        if isinstance(parsed_obj, PlayerReplacementOutput) and parsed_rep and parsed_rep[1]:
+                            parsed_obj = parsed_obj.model_copy(update={"club": parsed_rep[1]})
+                        elif isinstance(parsed_obj, SigningSuggestionOutput) and parsed_sign and parsed_sign[0]:
+                            parsed_obj = parsed_obj.model_copy(update={"club": parsed_sign[0]})
                         if isinstance(parsed_obj, PlayerReplacementOutput) and corrections:
                             for cand in parsed_obj.recommended_replacements:
                                 ck = _norm_entity(cand.name)
@@ -4225,6 +4349,11 @@ class WorkflowOrchestrator:
                         )
 
                     if not domain_issues:
+                        if isinstance(parsed_obj, LineupSuggestionOutput) and not parsed_obj.live_sources and live_sources:
+                            parsed_obj = parsed_obj.model_copy(
+                                update={"live_sources": [str(u) for u in live_sources[:3] if str(u).startswith("http")]}
+                            )
+                            last_content = parsed_obj.model_dump_json()
                         return last_content, "orchestrator_workers_loop", tools_called, live_sources
                     exc_msg = " ; ".join(domain_issues)
                 except Exception as exc:
@@ -4256,6 +4385,7 @@ class WorkflowOrchestrator:
                         verified_pool=verified_pool,
                         banned_candidates=banned_candidates,
                         combined_evidence=combined_evidence,
+                        live_sources=live_sources,
                     )
                     if final_json is not None:
                         return final_json, "orchestrator_workers_loop", tools_called, live_sources
@@ -4281,6 +4411,10 @@ class WorkflowOrchestrator:
                         lu_chk = LineupSuggestionOutput.model_validate_json(last_content)
                         if len(lu_chk.starting_xi) < 11:
                             break
+                        if not lu_chk.live_sources and live_sources:
+                            last_content = lu_chk.model_copy(
+                                update={"live_sources": [str(u) for u in live_sources[:3] if str(u).startswith("http")]}
+                            ).model_dump_json()
                     except Exception:
                         break
                 return last_content, "orchestrator_workers_loop", tools_called, live_sources

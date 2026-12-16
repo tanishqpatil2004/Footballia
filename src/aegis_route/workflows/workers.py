@@ -245,8 +245,8 @@ def parse_single_team(query: str) -> str | None:
         "Yesterday", "Tomorrow", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
     }
     for m in re.finditer(r"\b([A-Z][a-zÀ-ÖØ-öø-ÿ'\-]+(?:\s+[A-Z][a-zÀ-ÖØ-öø-ÿ'\-]+){0,2})\b", base):
-        cand = m.group(1).strip()
-        first_tok = cand.split()[0]
+        cand = re.sub(r"['’]s$", "", m.group(1).strip()).strip()
+        first_tok = cand.split()[0] if cand else ""
         if first_tok in skip_words or len(cand) < 3:
             continue
         return cand
@@ -420,16 +420,16 @@ def _plan_worker_queries(
     if workflow == "predict_player_replacement":
         parsed = parse_replacement_target(query)
         low_q = query.lower()
-        if any(k in low_q for k in ("recover", "pivot", "defensive mid", "cdm", "holding")):
+        if any(k in low_q for k in ("centre back", "center back", "centre-back", "center-back", "aerial duel", "tackl")):
+            role_hint = "centre backs"
+        elif any(k in low_q for k in ("full back", "full-back", "left back", "left-back", "right back", "right-back")):
+            role_hint = "full backs"
+        elif any(k in low_q for k in ("ball recover", "recoveries", "pivot", "defensive mid", "cdm", "holding")):
             role_hint = "defensive midfielders"
         elif any(k in low_q for k in ("winger", "left wing", "right wing")):
             role_hint = "wingers"
         elif any(k in low_q for k in ("striker", "centre forward", "finishing", "goalscorer")):
             role_hint = "strikers"
-        elif any(k in low_q for k in ("centre back", "center back", "tackl")):
-            role_hint = "centre backs"
-        elif any(k in low_q for k in ("full back", "left back", "right back")):
-            role_hint = "full backs"
         elif "goalkeeper" in low_q:
             role_hint = "goalkeepers"
         else:

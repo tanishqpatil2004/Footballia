@@ -59,9 +59,14 @@ _WORKFLOW_PATTERNS: tuple[tuple[WorkflowName, re.Pattern[str]], ...] = (
 )
 
 _FOOTBALL_DOMAIN_RE = re.compile(
-    r"\b(fc|united|city|arsenal|liverpool|chelsea|madrid|atletico|barcelona|bayern|psg|inter|milan|"
-    r"tottenham|spurs|villa|aston\s+villa|juventus|napoli|dortmund|leverkusen|newcastle|brentford|vs\.?|"
-    r"premier\s+league|la\s+liga|champions\s+league|ucl|bundesliga|serie\s+a|"
+    r"\b(fc|cf|sc|afc|united|city|arsenal|liverpool|chelsea|madrid|atletico|barcelona|bayern|"
+    r"psg|paris\s+saint[- ]germain|marseille|lyon|monaco|lille|inter|milan|tottenham|spurs|"
+    r"villa|aston\s+villa|juventus|napoli|roma|lazio|atalanta|fiorentina|dortmund|leverkusen|"
+    r"leipzig|stuttgart|frankfurt|newcastle|brentford|brighton|everton|west\s+ham|fulham|wolves|"
+    r"palace|bournemouth|sevilla|betis|sociedad|villarreal|athletic|valencia|benfica|porto|"
+    r"sporting|ajax|feyenoord|psv|celtic|rangers|vs\.?|against|"
+    r"premier\s+league|la\s+liga|champions\s+league|ucl|europa\s+league|conference\s+league|"
+    r"bundesliga|serie\s+a|ligue\s+1|eredivisie|primeira\s+liga|world\s+cup|"
     r"striker|winger|midfielder|defender|goalkeeper|keeper|fullback|wingback|pivot|"
     r"xg|xa|recoveries|dribbles|pressing|counter-press|off-the-ball|formation|lineup|xi|"
     r"offside|high[- ]line|clean\s+sheet|set\s+pieces?|defensive|goals?|second\s+half|"
